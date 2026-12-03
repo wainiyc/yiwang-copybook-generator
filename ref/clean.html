@@ -1,0 +1,2070 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TCEE衡水体字帖生成器</title>
+<style>
+  @font-face {
+    font-family: 'HengshuiTi';
+    src: url(data:font/truetype;charset=utf-8;base64,<<BASE64>>) format('truetype');
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'HengshuiTiUp';
+    src: url(data:font/truetype;charset=utf-8;base64,<<BASE64>>)
+    format('truetype');
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'IstokTi';
+    src: url(data:font/truetype;charset=utf-8;base64,<<BASE64>>) format('truetype');
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'VarelaRound';
+    src: url(data:font/truetype;charset=utf-8;base64,<<BASE64>>) format('truetype');
+    font-display: block;
+  }
+  /* 配色参考日程工作台截图（深蓝顶栏 #2c4d76，白卡片，浅灰蓝背景） */
+  :root {
+    --bg:#eef1f5; --card:#fff; --border:#dbe1e8; --text:#1f2937;
+    --muted:#55667a; --hint:#94a3b8;
+    --primary:#2c4d76; --primary-dark:#1f3657; --primary-soft:#e8eef5; --primary-line:#c5d1e0;
+    --green:#059669; --green-dark:#047857;
+    /* 选中态统一深绿；面板内控件统一字号 */
+    --on:#1f7a4f; --on-dark:#16603e;
+    --fs-ui:13px;
+    --radius:10px; --radius-lg:14px;
+    --shadow:0 2px 10px rgba(44,77,118,.06);
+    --font-zh:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+    --font-en:'Times New Roman',Times,serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: var(--font-zh);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px; line-height: 1.6;
+    overflow: hidden;             /* 左右两栏各自内部滚动，整页不滚 */
+  }
+  button { font-family: var(--font-zh); cursor: pointer; }
+  input { font-family: var(--font-zh); color: var(--text); }
+  /* 左右分栏：左边菜单（固定宽、可拖宽窄、自己滚），右边预览（吃掉剩余空间、自己滚） */
+  .app { display: flex; flex-direction: row; height: 100vh; min-height: 0; }
+  .sidebar {
+    width: var(--side-w, 400px); flex: 0 0 auto;
+    height: 100%; overflow-y: auto; overflow-x: hidden;
+    background: var(--bg); border-right: 1px solid var(--border); border-bottom: none;
+    padding: 12px 14px 20px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .divider {
+    flex: 0 0 6px; width: 6px; height: 100%; cursor: col-resize;
+    background: transparent; position: relative; z-index: 5;
+  }
+  .divider::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px;
+    background: transparent; transition: .12s;
+  }
+  .divider:hover::after, .divider.drag::after { background: var(--primary-line); }
+  .sidebar .side-head { margin-bottom: 4px; }
+  .sidebar .btn-row { width: 100%; margin: 2px 0 0; }
+  .sidebar .panel, .sidebar .panel-wide, .sidebar .panel-editor {
+    width: 100%; margin-bottom: 0; padding: 12px 14px 10px;
+  }
+  /* 面板内部两列网格（左栏窄，四列放不下）；full = 占满整行 */
+  .pgrid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; }
+  .pgrid2 .cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .pgrid2 .cell.full { grid-column: 1 / -1; }
+  .pgrid2 .cell.full .seg { flex: 1; }
+  .pgrid2 .cell.full .seg button { flex: 1; white-space: nowrap; padding: 6px 4px; }
+  .row-line input[type="range"], .pgrid2 input[type="range"] { flex: 1; min-width: 50px; }
+  .val { white-space: nowrap; }
+  /* 原文内容：工具按钮一行排开，编辑框占满整行 */
+  .editor-2col { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .etoolbar-col { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .etoolbar-col .mini { width: auto; padding: 6px 12px; }
+  /* 工具栏分行：每行一个 .trow，占满一整行 */
+  .etoolbar-col .trow { display: flex; gap: 6px; flex: 0 0 100%; }
+  .etoolbar-col .sep { display: none; }
+  .editor-2col .editor { min-height: 190px; }
+  .stage {
+    flex: 1 1 auto; min-width: 0; height: 100%;
+    overflow: auto;                     /* 预览区自己上下/左右滚动，左边菜单不动 */
+    display: flex; flex-direction: column; align-items: center;
+    padding: 22px; position: relative;
+  }
+  /* 滚动条 */
+  .sidebar::-webkit-scrollbar, .stage::-webkit-scrollbar, .editor::-webkit-scrollbar, .modal::-webkit-scrollbar { width: 10px; height: 10px; }
+  .sidebar::-webkit-scrollbar-thumb, .stage::-webkit-scrollbar-thumb, .editor::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
+    background: #d1d5db; border-radius: 999px; border: 3px solid transparent; background-clip: content-box;
+  }
+  .sidebar::-webkit-scrollbar-thumb:hover, .stage::-webkit-scrollbar-thumb:hover,
+  .editor::-webkit-scrollbar-thumb:hover, .modal::-webkit-scrollbar-thumb:hover { background: #9ca3af; background-clip: content-box; }
+  .sidebar::-webkit-scrollbar-track, .stage::-webkit-scrollbar-track,
+  .editor::-webkit-scrollbar-track, .modal::-webkit-scrollbar-track { background: transparent; }
+
+  .zoomctl {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px;
+    width: max-content;
+    margin: 0 auto 16px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 14px;
+    box-shadow: var(--shadow);
+  }
+  .zoomctl button {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid var(--border); background: #fff;
+    font-size: 19px; line-height: 1; color: var(--muted); cursor: pointer;
+    transition: .12s;
+  }
+  .zoomctl button:hover { background: var(--primary-soft); border-color: var(--primary-line); color: var(--primary-dark); }
+  .zoomctl button:active { background: #e0e7ff; }
+  .zoomctl .pct { font-size: 15px; font-weight: 700; min-width: 54px; text-align: center; color: var(--text); }
+  .zoomctl #zoomReset { width: auto; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .side-head {
+    position: relative;
+    margin-bottom: 14px; padding: 0 2px; min-height: 30px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #helpBtn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+  h1 { font-size: 18px; font-weight: 700; color: var(--text); letter-spacing: .2px; text-align: center; }
+
+  .panel {
+    position: relative;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 17px 16px 14px; margin-bottom: 12px;
+    box-shadow: var(--shadow);
+    --accent: var(--primary); /* 每块面板在 HTML 里覆盖成自己的颜色 */
+  }
+  /* 顶部彩色条：一眼区分每一块 */
+  .panel::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+    background: var(--accent);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  /* 标题：深绿字，居中，放大，不要外框 */
+  .panel-title {
+    display: block; text-align: center;
+    font-size: 15px; font-weight: 700; color: var(--on);
+    background: transparent; border: none; border-radius: 0;
+    padding: 2px 0; margin-bottom: 8px; letter-spacing: .3px;
+  }
+  .panel-title.sub { font-size: 14px; padding: 2px 0; }
+  .panel-title::before { display: none; }
+  /* 选中态：全站统一深绿 */
+  .panel .mini.on, .mini.on { background: var(--on); border-color: var(--on); color: #fff; }
+  .panel .mini.on:hover, .mini.on:hover { background: var(--on); color: #fff; border-color: var(--on); filter: brightness(.94); }
+  .panel .seg button.on, .seg button.on { background: var(--on); color: #fff; }
+  .panel input[type="range"], input[type="range"] { accent-color: var(--on); }
+  .panel .chk input[type="checkbox"], .chk input[type="checkbox"] { accent-color: var(--on); }
+  .panel .val { color: var(--on); }
+  .panel select:focus, .panel input:focus, .panel .title-input:focus,
+  .panel .head-input:focus, .panel .editor:focus { border-color: var(--on); }
+  .row-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .row-line:last-child { margin-bottom: 0; }
+  label.cap {
+    font-size: var(--fs-ui); font-weight: 700; color: var(--on);
+    background: transparent; border: 1px solid var(--on); border-radius: 4px;
+    padding: 2px 8px; flex: none;
+  }
+  .mini {
+    border: 1px solid var(--border); background: #fff; color: var(--muted);
+    border-radius: 8px; padding: 5px 11px; font-size: var(--fs-ui); cursor: pointer; font-weight: 600;
+    transition: .12s;
+  }
+  .mini:hover { background: #f8fafc; color: #111; border-color: #9ca3af; }
+  .mini.on { background: var(--on); border-color: var(--on); color: #fff; }
+  select, input[type="number"], .title-input, .head-input {
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+    font-size: var(--fs-ui); color: var(--text); background: #fff; outline: none; font-family: var(--font-zh);
+    transition: .12s;
+  }
+  /* 输入内容区域：英文一律 Times New Roman，中文回退系统字体 */
+  .title-input, .head-input, .editor {
+    font-family: var(--font-en), -apple-system, 'PingFang SC', 'Microsoft YaHei', serif;
+    font-size: 15px;
+  }
+  select:focus, input:focus, .title-input:focus, .head-input:focus {
+    border-color: var(--on); box-shadow: 0 0 0 3px rgba(31,122,79,.14);
+  }
+  input[type="range"] { accent-color: var(--on); }
+  input[type="number"] { width: 56px; }
+  input[type="color"] {
+    width: 42px; height: 32px; border: 1px solid var(--border); border-radius: 8px;
+    background: #fff; cursor: pointer; padding: 2px;
+  }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: var(--fs-ui); color: var(--text); cursor: pointer; user-select: none; }
+  .chk input[type="checkbox"] { accent-color: var(--on); width: 15px; height: 15px; cursor: pointer; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    border: none; background: #fff; padding: 6px 13px; font-size: var(--fs-ui);
+    cursor: pointer; color: var(--muted); border-right: 1px solid var(--border);
+    font-weight: 600; transition: .12s;
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { background: #f8fafc; color: #111; }
+  .seg button.on { background: var(--on); color: #fff; }
+  .btn-row { display: flex; gap: 8px; margin-top: 4px; }
+  .btn {
+    background: var(--primary); color: #fff; border: none; border-radius: var(--radius);
+    padding: 12px 18px; font-size: 14px; font-weight: 600; cursor: pointer; flex: 1;
+    box-shadow: 0 2px 8px rgba(44,77,118,.25); transition: .15s;
+  }
+  .btn:hover { background: var(--primary-dark); box-shadow: 0 4px 14px rgba(44,77,118,.3); }
+  .btn:active { transform: translateY(1px); }
+  .btn.green { background: var(--on); box-shadow: 0 2px 8px rgba(31,122,79,.28); }
+  .btn.green:hover { background: var(--on-dark); box-shadow: 0 4px 14px rgba(31,122,79,.34); }
+  /* 说明文字：顶多一行，超出省略 */
+  .hint {
+    font-size: 11.5px; color: var(--hint); margin-top: 6px; line-height: 1.5;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .val { font-size: var(--fs-ui); color: var(--on); font-weight: 700; }
+
+  /* ---------- 所见即所得编辑器 ---------- */
+  .etoolbar { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; align-items: center; }
+  .etoolbar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+  .editor {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    min-height: 120px; padding: 10px 12px;
+    font-size: 14px; line-height: 1.9; outline: none; overflow-y: auto;
+    background: #fff; transition: .12s;
+  }
+  .editor:focus { border-color: var(--on); box-shadow: 0 0 0 3px rgba(31,122,79,.14); }
+  .editor > div { min-height: 1.7em; }
+  .editor .ln-shifan, .editor .ln-miaohong { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+  .editor .ln-shifan { text-decoration-color: var(--primary); }
+  .editor .ln-miaohong { text-decoration-color: #d65c5c; }
+  .editor span.tr { color: #c9c9c9; text-decoration: underline; text-decoration-color: #d65c5c; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+  .editor .ln-indent { text-indent: 2em; }
+  .editor .ln-center { text-align: center; }
+  .editor .ln-blank, .editor .ln-single { color: #b5b8bd; }
+  .editor .ln-blank::after { content: attr(data-label); font-size: 12px; }
+  .editor .ln-single::after { content: attr(data-label); font-size: 12px; }
+  .counts { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
+  /* 插入按钮整行放下（空白行/单线行/三段式挤在第二行） */
+  .counts .btnline { display: flex; gap: 8px; flex: 0 0 100%; }
+
+  /* ---------- 字帖页 ---------- */
+  /* 纸张盒只负责尺寸/阴影/分页，页边距交给内部 .page-content：
+     打印时 .page-content 的 padding 归零、改由 @page margin 承担，
+     避免「@page margin + 元素 padding」双重缩进让可用高度被高估，
+     末行装不下被浏览器挤到下一页 → 出现整页空白（2026-10-09 用户反馈） */
+  .page {
+    background: #fff; width: var(--pw, 210mm); min-height: var(--ph, 297mm);
+    box-shadow: 0 4px 18px rgba(44,77,118,.10);
+    padding: 0; position: relative; flex-shrink: 0;
+    margin-bottom: 26px;
+  }
+  .page-content {
+    /* 左右 19mm：给 Windows「Microsoft Print to PDF」等打印管线留 ~4mm 硬边距余量，
+       否则行尾字母和格线右端会被裁掉（2026-09-20 用户反馈案例） */
+    padding: 14mm 19mm;
+    display: flow-root; /* 防止子元素 margin 穿透容器，保证 JS 实测高度准确 */
+  }
+  .page-head { display: none; }
+  .page-head.show {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 13px; color: var(--text); margin-bottom: 6mm; gap: 12px;
+  }
+  /* 外层 span 也要是 flex，姓名/班级/日期后面的填写横线才有宽度 */
+  .page-head.show > span { display: flex; align-items: baseline; gap: 6px; flex: 1; }
+  .page-head .blank { flex: 1; border-bottom: 1px solid #999; min-height: 16px; }
+  .page-head .custom { font-size: 14px; font-weight: 600; }
+  .sheet-title { display: none; }
+  .sheet-title.show {
+    display: block; text-align: center; color: var(--text);
+    margin: 0 0 5mm; font-weight: 700; letter-spacing: 0.5px;
+  }
+  .row {
+    position: relative; break-inside: avoid;
+    font-size: 0; /* font-size:0 消除 strut 干扰，基线由标记元素决定 */
+  }
+  .row .lb { display: inline-block; white-space: nowrap; } /* 基线标记+文字包成一个不可断行的整体 */
+  .row .lb.just { text-align: justify; text-align-last: justify; } /* 两端对齐交给渲染引擎，右端精确贴齐 */
+  .row .bm { display: inline-block; width: 0; vertical-align: baseline; } /* 空 inline-block 底边=基线 */
+  .row .gl { position: absolute; left: 0; right: 0; height: 0; border-top: 0.45mm solid #ec9f9f; }
+  .row .gl.base { border-top: 0.6mm solid #d65c5c; }
+  .row .gl.dash { border-top: 0.55mm dashed #dd7c7c; }
+  /* 斜线格：行内斜向引导线（内联 SVG 图案，打印/导出都可靠） */
+  .row .diag { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* 配色预设小圆点 */
+  .swatch {
+    width: 20px; height: 20px; border-radius: 50%; border: none; padding: 0; flex: none;
+    cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); transition: .12s;
+  }
+  .swatch:hover { transform: scale(1.15); }
+  .row .tx {
+    white-space: nowrap; vertical-align: baseline;
+    font-family: 'HengshuiTi'; color: #111;
+    position: relative; top: var(--tx-fix, -1.05mm);
+    /* --tx-fix 由 JS 每帧按当前字体实测校准：不同字体的行盒基线
+       相对格线偏移不同，写死只对舒窈准，换字体文字会浮出横线 */
+  }
+  .row .tx.trace { color: #c9c9c9; }
+
+  /* 行间中文释义：小字挂在英文行下方、下一行英文上方的空隙里 */
+  .row .cn {
+    position: absolute;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #7a7a7a;
+    line-height: 1.25; letter-spacing: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* 单词级释义：紧跟在对应英文单词后面 */
+  .row .gloss {
+    display: inline;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #7a7a7a;
+    line-height: 1;
+    white-space: nowrap;
+    vertical-align: sub;
+    margin-left: 0.15em;
+  }
+  /* 预览里双击单词 → 就地输入中文释义的小浮层（挂在 .stage 上，仅屏幕显示） */
+  .gloss-pop {
+    position: absolute; z-index: 40;
+    display: flex; align-items: center; gap: 6px;
+    background: #fff; border: 1px solid #1f7a4f; border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(17,24,39,.18);
+    padding: 5px 8px;
+  }
+  .gloss-pop input {
+    border: none; outline: none; font-size: 14px; width: 150px;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #111;
+  }
+  .gloss-pop .tip { font-size: 11px; color: #9ca3af; white-space: nowrap; }
+
+  /* ---------- 使用说明弹窗 ---------- */
+  .modal-mask {
+    display: none; position: fixed; inset: 0; z-index: 50;
+    background: rgba(17,24,39,.45);
+    backdrop-filter: blur(2px);
+  }
+  .modal-mask.show { display: flex; align-items: center; justify-content: center; }
+  .modal {
+    background: #fff; border-radius: var(--radius-lg); width: 660px; max-width: 92vw;
+    max-height: 86vh; overflow-y: auto; padding: 26px 30px;
+    box-shadow: 0 20px 60px rgba(17,24,39,.22);
+    color: var(--text);
+  }
+  .modal h2 { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+  .modal h3 { font-size: 14px; color: var(--primary-dark); margin: 18px 0 6px; font-weight: 700; }
+  .modal p, .modal li { font-size: 13px; line-height: 1.75; color: var(--text); }
+  .modal ul, .modal ol { padding-left: 20px; margin: 4px 0; }
+  .modal .close-x {
+    float: right; border: none; background: none; font-size: 22px;
+    cursor: pointer; color: var(--hint); line-height: 1; transition: .12s;
+  }
+  .modal .close-x:hover { color: var(--text); }
+  .modal kbd {
+    background: #f3f4f6; border: 1px solid var(--border); border-radius: 4px;
+    padding: 1px 5px; font-size: 12px; font-family: var(--font-zh);
+  }
+
+  /* ---------- 打印 ---------- */
+  @media print {
+    body { background: #fff; overflow: visible; }
+    .app { display: block; height: auto; }
+    .no-print { display: none !important; }
+    .gloss-pop { display: none !important; }
+    .stage { display: block; overflow: visible; padding: 0; }
+    .stage .sheet { zoom: 1 !important; background: transparent; box-shadow: none; padding: 0; width: auto !important; min-height: 0 !important; }
+    .page { box-shadow: none; margin: 0; padding: 0 !important; width: auto !important; min-height: 0 !important; break-after: page; }
+    .page:last-child { break-after: auto; }
+    .page-content { padding: 0 !important; }
+  }
+  /* @page 由 JS 按当前纸张/方向动态写入 */
+  /* ---------- 窄屏：左右分栏放不下，退回上下堆叠 ----------
+     必须限定 screen：打印版心只有 650px（<900px），不限 screen 的话
+     窄屏的 .stage padding:16px 会在打印时把格线两边各挤进 16px，
+     文字行盒却仍是 172mm，行尾单词顶出横线（2026-10-18 用户 PDF 反馈） */
+  @media screen and (max-width: 900px) {
+    body { overflow: auto; }
+    .app { flex-direction: column; height: auto; }
+    .divider { display: none; }
+    .sidebar {
+      display: flex; flex-direction: column;
+      width: 100%; flex: none; height: auto; max-height: none; overflow: visible;
+      border-right: none; border-bottom: 1px solid var(--border); padding: 16px 14px 24px;
+    }
+    .sidebar .panel, .sidebar .panel-wide, .sidebar .panel-editor { margin-bottom: 12px; }
+    .pgrid2 { grid-template-columns: repeat(2, 1fr); }
+    .editor-2col { grid-template-columns: 1fr; }
+    .etoolbar-col { flex-direction: row; flex-wrap: wrap; }
+    .etoolbar-col .mini { width: auto; }
+    .stage { height: auto; padding: 16px; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="sidebar no-print">
+    <div class="side-head">
+      <h1>TCEE衡水体字帖生成器</h1>
+      <button class="mini" id="helpBtn">使用说明</button>
+    </div>
+
+    <div class="panel" style="--accent:#4a8bc2">
+      <div class="panel-title">标题</div>
+      <input type="text" id="titleInput" class="title-input" placeholder="字帖标题（可选，居中显示在字帖顶部）" style="width:100%; margin-bottom:8px;">
+      <div class="panel-title sub">页眉</div>
+      <div class="row-line">
+        <label class="chk"><input type="checkbox" id="showHead"> 显示页眉</label>
+        <input type="text" id="headCustom" class="head-input" placeholder="自定义页眉（可选）" style="flex:1; min-width:0;">
+      </div>
+    </div>
+
+    <div class="panel panel-wide" style="--accent:#7b68c6">
+      <div class="panel-title">版面设计</div>
+      <div class="pgrid2">
+        <div class="cell full">
+          <label class="cap">字体</label>
+          <select id="fontSel" style="flex:1; min-width:0;">
+            <option value="HengshuiTi" selected>舒窈衡水体（斜体·原版）</option>
+            <option value="HengshuiTiUp">舒窈衡水体（正体）</option>
+            <option value="IstokTi">Istok 粗斜体</option>
+            <option value="VarelaRound">Varela 圆体</option>
+          </select>
+        </div>
+        <div class="cell full">
+          <label class="cap">纸张</label>
+          <select id="paperSel" style="flex:1; min-width:0;">
+            <option value="A4" selected>A4 210×297mm</option>
+            <option value="B5">B5 176×250mm</option>
+            <option value="A3">A3 297×420mm</option>
+            <option value="Letter">Letter 216×279mm</option>
+          </select>
+        </div>
+        <div class="cell full">
+          <label class="cap">方向</label>
+          <div class="seg" id="orientSeg">
+            <button data-o="portrait" class="on">纵向</button>
+            <button data-o="landscape">横向</button>
+          </div>
+        </div>
+        <div class="cell full">
+          <label class="cap">格线</label>
+          <div class="seg" id="gridSeg">
+            <button data-g="single">单线</button>
+            <button data-g="two" class="on">双线</button>
+            <button data-g="four">四线三格</button>
+            <button data-g="slant">斜线格</button>
+          </div>
+        </div>
+        <div class="cell">
+          <label class="cap">行高</label>
+          <input type="range" id="rowMM" min="6" max="16" step="0.5" value="8.5">
+          <span class="val" id="rowMMVal">8.5 mm</span>
+        </div>
+        <div class="cell">
+          <label class="cap">行距</label>
+          <input type="range" id="gapMM" min="0" max="15" step="0.5" value="4">
+          <span class="val" id="gapMMVal">4 mm</span>
+        </div>
+        <div class="cell">
+          <label class="cap">每行词数</label>
+          <input type="range" id="wordPerLine" min="4" max="20" step="1" value="11">
+          <span class="val" id="wordPerLineVal">11 词</span>
+        </div>
+        <div class="cell">
+          <label class="cap">词距</label>
+          <input type="range" id="wordGapN" min="0.5" max="3" step="0.1" value="1.2">
+          <span class="val" id="wordGapNVal">1.2 个字母</span>
+        </div>
+        <div class="cell">
+          <label class="cap">颜色</label>
+          <input type="color" id="lineColor" value="#d65c5c">
+          <button class="swatch" data-c="#d65c5c" style="background:#d65c5c" title="红（默认）"></button>
+          <button class="swatch" data-c="#ba8058" style="background:#ba8058" title="暖棕"></button>
+          <button class="swatch" data-c="#729a88" style="background:#729a88" title="灰绿"></button>
+        </div>
+        <div class="cell" id="slantCell" style="display:none">
+          <label class="cap">斜线距</label>
+          <input type="range" id="slantGap" min="0.5" max="2.5" step="0.1" value="1">
+          <span class="val" id="slantGapVal">×1.0</span>
+        </div>
+        <div class="cell" id="slantDirCell" style="display:none">
+          <label class="cap">线向</label>
+          <div class="seg" id="slantDirSeg">
+            <button data-d="slant" class="on">斜线</button>
+            <button data-d="vert">竖线</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint">词距＝单词之间的空格宽，按小写 n 的宽度算，改动后整段自动重新换行，不会顶出横线。斜线格＝顶线+基线+底线，行内铺斜向引导线（约 75°），「斜线距」调疏密。</div>
+    </div>
+
+    <div class="panel panel-editor" style="--accent:#1f7a4f">
+      <div class="panel-title">添加原文内容</div>
+      <div class="editor-2col">
+        <div class="etoolbar-col">
+          <div class="trow">
+            <button class="mini" id="indentBtn" title="本行首行缩进">缩进</button>
+            <button class="mini" id="boldBtn" title="加粗选中内容">加粗</button>
+            <button class="mini" id="centerBtn" title="本行居中">居中</button>
+            <button class="mini" id="italicBtn" title="倾斜选中内容">倾斜</button>
+          </div>
+          <div class="trow">
+            <button class="mini" id="miaohongBtn" title="选中文字标记为描红（浅灰，可描着写）；再点一次恢复示范">描红</button>
+          </div>
+          <div class="trow">
+            <button class="mini" id="clearFmtBtn" title="清除粘贴带入的外部格式（行高/字号/颜色等），保留加粗、倾斜和描红标记">清格式</button>
+          </div>
+        </div>
+        <div id="editor" class="editor" contenteditable="true" spellcheck="false"></div>
+      </div>
+      <div class="counts">
+        <span style="font-size:var(--fs-ui);color:var(--muted);font-weight:700;">在光标行下方插入</span>
+        <input type="number" id="insN" min="1" max="30" value="1"> 行：
+        <span class="btnline">
+          <button class="mini" id="insBlank">空白行</button>
+          <button class="mini" id="insSingle">单线行</button>
+          <button class="mini" id="tplBtn" title="三段式模板：光标所在段保持示范，下方自动生成「描红整段 + 空白行×N」（N=左边数字）。中文翻译再双击示范段下方的空白处加上即可。">三段式</button>
+        </span>
+      </div>
+      <div class="hint">加粗/倾斜/描红只作用于选中文字；「三段式」＝示范 → 描红 → 空白行×N。中文注释请在<b>右侧预览</b>里双击添加（双击单词＝单词释义，双击行间空白＝整行注释）；编辑区保持纯英文，只有句尾可写中文＝整句翻译。</div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn" id="printBtn">打印 / 存 PDF</button>
+      <button class="btn green" id="exportImgBtn">导出图片</button>
+    </div>
+    <div class="hint" id="printHint" style="text-align:center;margin-top:6px;"></div>
+  </div>
+
+  <div class="divider no-print" id="divider" title="拖动调整左栏宽度"></div>
+
+  <div class="stage" id="stage">
+    <div class="zoomctl no-print">
+      <button id="zoomOut" title="缩小">−</button>
+      <span class="pct" id="zoomPct">100%</span>
+      <button id="zoomIn" title="放大">＋</button>
+      <button id="zoomReset" title="重置为 100%">1:1</button>
+    </div>
+    <div class="sheet" id="sheet"></div>
+    <div class="gloss-pop no-print" id="glossPop" style="display:none">
+      <input id="glossPopInput" type="text" placeholder="中文释义">
+      <span class="tip">回车保存 · 清空删除 · Esc 取消</span>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="helpMask">
+  <div class="modal">
+    <button class="close-x" id="helpClose" title="关闭">×</button>
+    <h2>TCEE衡水体字帖生成器 · 使用说明</h2>
+    <p>这是一个给英语老师的字帖排版工具：<b>左边是菜单</b>（改内容、调版面），<b>右边实时预览</b> A4 字帖（按真实分页显示），中间那条缝可以左右拖动调整左栏宽窄。不联网、不上传任何内容（字体已内嵌，拷到任何电脑打开都能用）。</p>
+
+    <h3>一、一分钟做出第一张字帖</h3>
+    <ol>
+      <li>在「原文内容」编辑区输入<b>纯英文</b>（换行按回车）。中文注释一律<b>在右侧预览里加，不写到编辑区里</b>：给某个单词加释义，就<b>双击预览里的那个单词</b>；给某一行加整行注释，就<b>双击那两行之间的空白处</b>。<b>编辑区里唯一可以写中文的地方是句尾</b>——写成「Practice makes perfect. 熟能生巧。」这种，句尾中文会被认成整句翻译排在该行下面（适合中英对照材料整段粘贴），属于可选写法。</li>
+      <li>选中一段文字，点「描红」——只有选中的文字变浅灰描红字（编辑区显示灰色字 + 红下划线），其余文字仍是黑色示范；没选中文字、光标停在某行里点的话，对整行生效。</li>
+      <li>点「打印 / 存 PDF」→ <b>Safari</b>：在对话框左下角点「PDF ▾」→ 选「存储为 PDF」；<b>Chrome/Edge</b>：把「目标打印机」切换成「另存为 PDF」。文件名都已自动填好。</li>
+    </ol>
+
+    <h3>二、编辑区：所见即所得</h3>
+    <ul>
+      <li><b>输入 / 粘贴</b>：编辑区英文用 Times New Roman 显示。从网页、Word 复制的内容粘贴时会<b>自动转成纯文本</b>、按段落拆行，外来的行高字号不会带进来；若内容已经乱了，点工具栏「<b>清格式</b>」一键剥掉（保留加粗、倾斜和描红标记）。按回车即新起一行。</li>
+      <li><b>加粗 / 倾斜</b>：选中文字后点击，编辑区内立即变粗/变斜，字帖同步。</li>
+      <li><b>缩进</b>：光标所在行首行缩进约两个字母宽（英文作文习惯）。</li>
+      <li><b>居中</b>：光标所在行整行居中（适合标题、范文题目），行下的中文释义也跟着居中。</li>
+      <li><b>描红</b>（切换式）：可以只作用于<b>选中的文字</b>——选中几个词点「描红」，就只有这几个词变成浅灰描红，同一行其余部分保持黑色示范；没选中文字、光标停在某行里点的话，对整行生效。<b>再点一次「描红」就恢复示范</b>（示范是默认形态，不单独设按钮）。</li>
+      <li><b>插入空行</b>：光标放在某行上，填数字后点「空白行」或「单线行」，在该行下方插入任意数量的练习空行（空白行保留格线，单线行只有一条答题卡横线）。编辑区里它们显示为灰色占位文字。</li>
+      <li><b>三段式模板</b>（练字定式）：光标放在范文段上，点「<b>三段式</b>」，自动在该段下方生成「<b>描红整段 + 空白行×N</b>」（N＝左边数字）——整段结构就是<b>示范 → 描红 → 空白</b>。中文翻译不自动生成：双击示范段下方的空白处加整行注释即可；也可在编辑区句尾写中文。注意：模板会在中间插行，下方已有行注释的序号会平移，注释错位就重新双击点一下。</li>
+      <li>长句子放不下会自动换行断词，并且<b>自动两端对齐</b>（每行末尾对齐到右边距，更接近正式字帖）。</li>
+    </ul>
+
+    <h3>三、版面控制</h3>
+    <ul>
+      <li><b>纸张 / 方向</b>：A4、B5、A3、Letter，可横可竖，右侧按真实分页显示每一页。</li>
+      <li><b>预览缩放</b>：预览区顶部的「− / ＋ / 1:1」悬浮条，50%–200% 缩放整页预览；只影响屏幕显示，打印和导出 PDF 始终按真实尺寸。</li>
+      <li><b>格线</b>：单线（整页只有答题卡横线）、双线（基线+定位虚线）、四线三格、<b>斜线格</b>（顶线+基线+底线，行内铺引导线，「线向」可选斜线或竖线——正体字配竖线、斜体字配斜线，「斜线距」滑块调疏密）；颜色可换（基线最深、辅助线自动变浅），也有<b>红 / 暖棕 / 灰绿</b>三个预设小圆点一键切换。</li>
+      <li><b>行高 / 行距</b>：行高 6–16mm（低年级建议 12–13mm），行距控制行间留白。</li>
+      <li><b>每行词数</b>：每行写几个词（默认 <b>11 词</b>，4–20 可调）。它是<b>保底不是上限</b>：排版时先按这个数量切段，某个词装不下就把整个词换到下一行；行尾如果<b>还装得下下一个词就继续往本行装</b>——当前词距差一点装不下时，会把<b>这一行的词距稍微压小</b>（最低压到正常空格宽）把词拉上来，压到头都装不下才换行，所以<b>绝不顶出横线右端</b>；段落末行自然收尾（左对齐）。</li>
+      <li><b>词距</b>：单词之间的空格加宽到多少，按小写 n 的宽度算「一个字母」，默认 <b>1.2 个字母</b>（0.5–3 可调）。挤不挤看它，太挤就往上调；某行因此装不下时最后一个词会自动换行。</li>
+      <li><b>中文注释</b>：一共三种，分工不同，<b>建议优先用前两种</b>（在预览里双击，原文保持纯英文）。
+      <br>① <b>双击单词＝单词释义</b>：在预览里双击某个英文单词，弹出输入框写中文、回车保存，小字就挂在该单词后面；同一个单词的<b>所有出现都会挂上</b>（<b>foxes / dogs</b> 等复数变形也能认），再双击可修改，<b>清空回车即删除</b>。
+      <br>② <b>双击两行之间的空白＝整行注释</b>：小字挂在那两行之间的空隙里，<b>空白练习行也支持</b>；双击已有注释可修改，清空回车即删除。
+      <br>③ <b>句尾写中文＝整句翻译</b>：在编辑区把中文写在一句的句尾（<b>Practice makes perfect. 熟能生巧。</b>），适合中英对照材料整段粘贴、一次出译文；整行只写中文的话，会挂到它上面那行英文下面。
+      <br><b>三者可以同时用、互不覆盖</b>：同一行英文下面先排③的句尾中文，再排②的行注释，自上而下依次排开。<b>①②不用离开预览</b>，改动也不影响原文；<b>③写在编辑区里，改动要回编辑区改</b>。注释按「第几行」记忆，编辑区增删行后①②若发现错位，重新双击点一下即可。</li>
+      <li><b>导出图片</b>：点「导出图片」会把字帖<b>每一页</b>各存成一张 PNG（2 倍高清），并<b>按内容高度自动裁切</b>掉底部空白；文件名按「衡水体-日期-时间-p1 / p2…」自动命名，适合直接发群里或插进公众号。</li>
+      <li><b>字体</b>：舒窈衡水体（斜体·原版）——字体自带约 9° 的设计斜度，原样渲染就是正式字帖的自然斜体；<b>舒窈衡水体（正体）</b>——把字形扳直后的版本，用于正体书写练习；Istok 粗斜体、Varela Round（直立圆润）。正体版下选中文字点「倾斜」可获得 9° 轻斜。切换字体后自动重新对齐格线。</li>
+      <li><b>页眉</b>：勾选后显示「姓名 / 班级 / 日期」填写栏，也可在自定义框里输入自己的页眉文字。</li>
+      <li><b>字帖标题</b>：填了会居中显示在第一页最上方。</li>
+    </ul>
+
+    <h3>四、导出 PDF / 导出图片</h3>
+    <ul>
+      <li>点「打印 / 存 PDF」会弹出系统打印对话框（这一步是浏览器限制，网页无法跳过、也无法直接弹出保存窗口）。<b>Safari</b>：对话框<b>左下角</b>有个「PDF ▾」下拉按钮，点它选「<b>存储为 PDF</b>」→ 保存到电脑；<b>Chrome/Edge</b>：把「目标打印机」下拉切换成「<b>另存为 PDF</b>」→ 保存。默认文件名已按「衡水体-日期-时间（精确到分）」生成，可直接改。</li>
+      <li>页面尺寸与方向按你当前选择输出，打印尺寸为真实毫米尺寸。</li>
+    </ul>
+
+    <h3>五、常见问题</h3>
+    <ul>
+      <li><b>大写字母怎么不顶到第一线？</b>字体固有比例：这款开源字体的大写约 1.4 格高（标准要求 2 格），正规出版的衡水体字帖软件同样如此。小写字母一定精确贴线。</li>
+      <li><b>导出后行尾字母被切掉、看着压过右边的线？</b>十有八九是用了 Windows 系统打印机「<b>Microsoft Print to PDF</b>」——它会按打印机硬边距把页面裁掉一圈。请改选浏览器打印对话框里内置的「<b>另存为 PDF / Save as PDF</b>」。本工具页边已留 4mm 安全余量，正常导出不会裁字。</li>
+      <li><b>想加单词释义，怎么最省事？</b>直接<b>在右侧预览里双击那个英文单词</b>，弹出小输入框，写上中文回车即可——原文内容保持纯英文，小字释义自动挂在单词后面；同一个单词的所有出现都会挂上，复数/变形（<b>foxes</b>、<b>dogs</b>）也能认。再双击可修改，清空内容回车即删除。</li>
+      <li><b>想在英文句子中间夹中文（如 dog 狗 runs）会怎样？</b>会被识别成单词释义挂在那词后面。<b>不建议这样写</b>：中英混排的素材容易被误判成释义，把中文都收走；要加单词释义就用①双击单词，又快又准。</li>
+      <li><b>整句翻译怎么写？和「整行注释」有什么区别？</b>整句翻译＝在编辑区把中文写在这一句的<b>句尾</b>（<b>Practice makes perfect. 熟能生巧。</b>），适合中英对照材料整段粘贴；整行只写中文的话，会挂到它上面那行英文下面。词性（<b>n.</b> / <b>vt.</b> / <b>adj.</b>）写在中文前面会自动一起收进释义。它<b>跟随着文字走</b>，增删段落不会错位；「整行注释」是在预览里双击空白加的，<b>按位置记忆</b>，增删行有可能错位（重新双击点一下即可）。两者可以同时使用，同一行下面先排句尾翻译、再排行注释。释义字号默认是英文行高的 42%，行距不够时会自动撑开，不会压到下一行。</li>
+      <li><b>某一页只有一行、下面全空？</b>这是分页算错了，已经在 2026-10-09 修掉：页眉/标题的高度改成实测，不再用经验公式估算。</li>
+      <li><b>字体版权</b>：三款字体均为开源许可（Apache 2.0 / SIL OFL），校内打印、分发给学生使用无任何限制。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function () {
+  var PX_PER_MM = 96 / 25.4;
+  // 回退度量（舒窈衡水体：unitsPerEm = 2048）
+  var FALLBACK = { xh: 960 / 2048 };
+
+  var editor = document.getElementById('editor');
+  var sheetEl = document.getElementById('sheet');
+  var rowMMEl = document.getElementById('rowMM');
+  var rowMMVal = document.getElementById('rowMMVal');
+  var gapMMEl = document.getElementById('gapMM');
+  var gapMMVal = document.getElementById('gapMMVal');
+  var wordGapNEl = document.getElementById('wordGapN');
+  var wordGapNValEl = document.getElementById('wordGapNVal');
+  var wordPerLineEl = document.getElementById('wordPerLine');
+  var wordPerLineValEl = document.getElementById('wordPerLineVal');
+  // 中文释义外观：面板已去掉（2026-10-18），用固定默认值（系统默认字体 / 灰 / 行高 42%）
+  var CN_FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+  var CN_COLOR = '#7a7a7a';
+  var CN_RATIO = 0.42;
+
+  var curFamily = 'HengshuiTi';
+  var gridMode = 'two';           // 默认双线
+  var slantDir = 'slant';         // 斜线格引导线方向：slant 斜线 / vert 竖线
+  var lineColor = '#d65c5c';
+  var canvas = document.createElement('canvas');
+  var ctx = canvas.getContext('2d');
+  // 实测 x-height 比例：小写 x 实际渲染高度 / 字号（保证字顶贴第二线）
+  var xhRatio = FALLBACK.xh;
+
+  // 纸张
+  var PAPERS = { A4: [210, 297], B5: [176, 250], A3: [297, 420], Letter: [216, 279] };
+  var paperName = 'A4';
+  var landscape = false;
+  var pageStyleEl = document.createElement('style');
+  document.head.appendChild(pageStyleEl);
+
+  function applyPaper() {
+    var s = PAPERS[paperName];
+    var w = landscape ? s[1] : s[0];
+    var h = landscape ? s[0] : s[1];
+    sheetEl.style.setProperty('--pw', w + 'mm');
+    sheetEl.style.setProperty('--ph', h + 'mm');
+    pageStyleEl.textContent = '@page { size: ' + w + 'mm ' + h + 'mm; margin: 14mm 19mm; }';
+  }
+  applyPaper();
+
+  function contentWidthMM() {
+    var s = PAPERS[paperName];
+    // 左右各留 19mm（含 4mm 打印管线安全余量），与 .page padding / @page margin 保持一致
+    return (landscape ? s[1] : s[0]) - 38;
+  }
+
+  function measureFont() {
+    // 字体没真正加载时 canvas 会拿回退字体来量，x 高偏小 → 字号被撑大。
+    // 换行按回退宽度算、渲染却用真字体 → 行尾单词顶出横线。没加载就用内置近似值。
+    if (!document.fonts.check('100px ' + curFamily)) return;
+    ctx.font = '100px ' + curFamily;
+    var mx = ctx.measureText('x');
+    if (mx.actualBoundingBoxAscent > 0) xhRatio = mx.actualBoundingBoxAscent / 100;
+  }
+  measureFont();
+  document.fonts.load('100px ' + curFamily).then(function () {
+    clearMeasureCaches();   // 加载前的测宽全是回退字体的，全部作废重测
+    measureFont();
+    render();
+  });
+
+  // 斜体样式说明：舒窈衡水体字形本身自带约 9° 设计斜度（渲染 normal 即自然斜体，
+  // 与正式出版字帖一致），不要再叠 italic/oblique 合成斜——那会变成 20°+ 的「大斜」。
+  // 正体版（HengshuiTiUp）是把字形反向切斜扳直后内嵌的；它上面如需倾斜用 oblique 9deg 合成。
+  function italStyle(st) {
+    if (curFamily === 'HengshuiTi') return 'normal';            // 原版自带斜
+    if (curFamily === 'HengshuiTiUp') return st.i ? 'oblique 9deg' : 'normal';
+    return st.i ? 'italic' : 'normal';                          // Istok / Varela
+  }
+  function styleFont(st, sizePx) {
+    var it = italStyle(st);
+    return (it !== 'normal' ? it + ' ' : '') + (st.b ? '700 ' : '400 ') + sizePx + 'px ' + curFamily;
+  }
+
+  // ---------- 编辑器 ----------
+  editor.innerHTML =
+    '<div>The quick brown fox jumps over the lazy dog.</div>' +
+    '<div>Practice makes perfect. Where there is a will, there is a way.</div>';
+
+  function selBlocks(range) {
+    var blocks = [];
+    var all = editor.children;
+    for (var i = 0; i < all.length; i++) {
+      if (range.intersectsNode(all[i])) blocks.push(all[i]);
+    }
+    if (blocks.length === 0 && editor.children.length > 0) blocks = [editor.children[0]];
+    return blocks;
+  }
+
+  function currentBlock() {
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return editor.children[0] || editor;
+    var node = sel.getRangeAt(0).startContainer;
+    while (node && node.parentNode !== editor) node = node.parentNode;
+    return node || editor.children[0] || editor;
+  }
+
+  function inTrace(node) {
+    while (node && node !== editor) {
+      if (node.classList && node.classList.contains('tr')) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  // 对选区（或整行，当选区折叠时）应用/取消描红
+  function applyTraceRange(range, on) {
+    var walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
+    var nodes = [], n;
+    while ((n = walker.nextNode())) {
+      if (range.intersectsNode(n)) nodes.push(n);
+    }
+    if (!nodes.length) return;
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var s = 0, e2 = node.nodeValue.length;
+      if (node === range.startContainer) s = range.startOffset;
+      if (node === range.endContainer) e2 = range.endOffset;
+      if (e2 <= s) continue;
+      var target = node;
+      if (s > 0) target = target.splitText(s);
+      if (e2 - s < target.nodeValue.length) target.splitText(e2 - s);
+      var span = inTrace(target);
+      if (on && !span) {
+        var w = document.createElement('span');
+        w.className = 'tr';
+        target.parentNode.insertBefore(w, target);
+        w.appendChild(target);
+      } else if (!on && span) {
+        var p = span.parentNode;
+        while (span.firstChild) p.insertBefore(span.firstChild, span);
+        p.removeChild(span);
+        p.normalize();
+      }
+    }
+  }
+
+  function toggleTrace(on) {
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+    if (sel.isCollapsed) {
+      // 没有选中文字：对光标所在整行生效
+      var block = currentBlock();
+      if (!block || block === editor || !block.classList ||
+          block.classList.contains('ln-blank') || block.classList.contains('ln-single')) return;
+      var r = document.createRange();
+      r.selectNodeContents(block);
+      applyTraceRange(r, on);
+    } else {
+      if (!editor.contains(range.commonAncestorContainer)) return;
+      applyTraceRange(range, on);
+    }
+    render();
+    updateToolbar();
+  }
+
+  function insertLines(type) {
+    var n = parseInt(document.getElementById('insN').value) || 1;
+    var block = currentBlock();
+    var ref = (block && block !== editor) ? block : (editor.lastElementChild || null);
+    var first = null;
+    for (var k = 0; k < n; k++) {
+      var d = document.createElement('div');
+      d.className = type === 'blank' ? 'ln-blank' : 'ln-single';
+      d.setAttribute('data-label', type === 'blank' ? '（空白行）' : '（单线行）');
+      d.appendChild(document.createElement('br'));
+      if (!first) first = d;
+      if (ref) editor.insertBefore(d, ref.nextSibling);
+      else editor.appendChild(d);
+      ref = d;
+    }
+    if (first) {
+      var r = document.createRange();
+      r.setStart(first, 0);
+      r.collapse(true);
+      var s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    }
+    render();
+    updateToolbar();
+  }
+
+  function updateToolbar() {
+    try {
+      document.getElementById('boldBtn').classList.toggle('on', document.queryCommandState('bold'));
+      document.getElementById('italicBtn').classList.toggle('on', document.queryCommandState('italic'));
+    } catch (err) {}
+    var sel = window.getSelection();
+    var anch = sel && sel.rangeCount ? sel.anchorNode : null;
+    var hasTr = traceStateAtCursor();
+    var block = currentBlock();
+    var isEl = block && block.classList;
+    document.getElementById('indentBtn').classList.toggle('on', !!(isEl && block.classList.contains('ln-indent')));
+    document.getElementById('centerBtn').classList.toggle('on', !!(isEl && block.classList.contains('ln-center')));
+    document.getElementById('miaohongBtn').classList.toggle('on', hasTr);
+  }
+
+  // 光标处是否处于描红：有选区看锚点是否在 .tr 里；折叠光标看所在行有没有 .tr
+  function traceStateAtCursor() {
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount && !sel.isCollapsed && sel.anchorNode) return !!inTrace(sel.anchorNode);
+    var block = currentBlock();
+    return !!(block && block.querySelector && block.querySelector('.tr'));
+  }
+
+  // 工具栏按钮：mousedown 阻止编辑器失焦丢失选区
+  function bindCmd(id, cmd) {
+    var btn = document.getElementById(id);
+    btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    btn.addEventListener('click', function () {
+      editor.focus();
+      document.execCommand(cmd, false, null);
+      render();
+      updateToolbar();
+    });
+  }
+  bindCmd('boldBtn', 'bold');
+  bindCmd('italicBtn', 'italic');
+
+  function bindBlockToggle(id, cls) {
+    var btn = document.getElementById(id);
+    btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    btn.addEventListener('click', function () {
+      var block = currentBlock();
+      if (block && block.classList && block !== editor) {
+        block.classList.toggle(cls);
+      }
+      render();
+      updateToolbar();
+    });
+  }
+  bindBlockToggle('indentBtn', 'ln-indent');
+  bindBlockToggle('centerBtn', 'ln-center');
+
+  // 描红按钮（切换式）：选中/光标所在行已是描红 → 点了恢复示范；否则标记为描红。
+  // 示范是默认形态，不再单独设按钮（2026-10-18 用户要求）。
+  (function () {
+    var btn = document.getElementById('miaohongBtn');
+    btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    btn.addEventListener('click', function () {
+      editor.focus();
+      toggleTrace(!traceStateAtCursor());
+    });
+  })();
+
+  // 清格式：剥掉粘贴带入的行高/字号/颜色等外来样式
+  document.getElementById('clearFmtBtn').addEventListener('mousedown', function (e) { e.preventDefault(); });
+  document.getElementById('clearFmtBtn').addEventListener('click', function () {
+    editor.querySelectorAll('[style]').forEach(function (el) { el.removeAttribute('style'); });
+    editor.querySelectorAll('font').forEach(function (f) {
+      f.removeAttribute('face'); f.removeAttribute('size'); f.removeAttribute('color');
+    });
+    render();
+    updateToolbar();
+  });
+
+  // Enter 键：手动拆块成新的 <div>，避免部分浏览器只插入 <br>
+  // 导致编辑区视觉换行但字帖不换行
+  editor.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+    var block = range.startContainer;
+    while (block && block.parentNode !== editor) block = block.parentNode;
+    var nd = document.createElement('div');
+    if (block && block !== editor && block.classList) {
+      // 保留缩进等整行格式；空白/单线行不需要拆
+      if (block.classList.contains('ln-blank') || block.classList.contains('ln-single')) return;
+      nd.className = (block.classList.contains('ln-indent') ? 'ln-indent ' : '') + (block.classList.contains('ln-center') ? 'ln-center' : '');
+      var r2 = range.cloneRange();
+      r2.selectNodeContents(block);
+      r2.setStart(range.startContainer, range.startOffset);
+      var frag = r2.extractContents();
+      nd.appendChild(frag);
+      if (!block.firstChild) block.appendChild(document.createElement('br'));
+      block.parentNode.insertBefore(nd, block.nextSibling);
+    } else {
+      editor.appendChild(nd);
+    }
+    if (!nd.firstChild) nd.appendChild(document.createElement('br'));
+    var nr = document.createRange();
+    nr.selectNodeContents(nd);
+    nr.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(nr);
+    render();
+  });
+
+  document.getElementById('insBlank').addEventListener('click', function () { insertLines('blank'); });
+  document.getElementById('insSingle').addEventListener('click', function () { insertLines('single'); });
+
+  // 三段式模板（2026-10-18 用户定式）：示范段（原样）→ 描红整段 → 空白行×N。
+  // 中文翻译不自动生成——双击示范段下方的空白处加行注释即可（挂在示范段末行下方）。
+  // 注意：在中间插行会让下面已有行注释的行序号平移，注释可能需要重新双击点一下。
+  document.getElementById('tplBtn').addEventListener('click', function () {
+    var block = currentBlock();
+    if (!block || block === editor || !block.classList ||
+        block.classList.contains('ln-blank') || block.classList.contains('ln-single')) return;
+    if (!(block.textContent || '').trim()) return;   // 空行没什么可模板的
+    var n = Math.max(1, Math.min(30, parseInt(document.getElementById('insN').value) || 1));
+    // ① 描红副本：克隆本段内容，插到本段下方，整段标描红（复用现有描红机制）
+    var dup = document.createElement('div');
+    if (block.classList.contains('ln-indent')) dup.className = 'ln-indent';
+    dup.innerHTML = block.innerHTML;
+    block.parentNode.insertBefore(dup, block.nextSibling);
+    var r = document.createRange();
+    r.selectNodeContents(dup);
+    applyTraceRange(r, true);
+    // ② 空白行 × N
+    var ref = dup;
+    for (var k = 0; k < n; k++) {
+      var d = document.createElement('div');
+      d.className = 'ln-blank';
+      d.setAttribute('data-label', '（空白行）');
+      d.appendChild(document.createElement('br'));
+      ref.parentNode.insertBefore(d, ref.nextSibling);
+      ref = d;
+    }
+    // 光标挪到描红段开头，方便继续编辑
+    var nr = document.createRange();
+    nr.setStart(dup, 0);
+    nr.collapse(true);
+    var s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(nr);
+    render();
+    updateToolbar();
+  });
+
+  var debounce;
+  editor.addEventListener('input', function () {
+    clearTimeout(debounce);
+    debounce = setTimeout(render, 150);
+    updateToolbar();
+  });
+  ['keyup', 'mouseup', 'focus'].forEach(function (ev) {
+    editor.addEventListener(ev, updateToolbar);
+  });
+
+  // 粘贴：一律转纯文本、按段落拆行，剥掉网页/Word 自带的行高字号等格式
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  editor.addEventListener('paste', function (e) {
+    e.preventDefault();
+    var text = (e.clipboardData || window.clipboardData).getData('text/plain');
+    if (!text) return;
+    var lines = text.replace(/\r/g, '').split('\n');
+    var html = [];
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) continue;
+      html.push('<div>' + escapeHtml(t) + '</div>');
+    }
+    if (!html.length) return;
+    document.execCommand('insertHTML', false, html.join(''));
+    render();
+    updateToolbar();
+  });
+
+  // ---------- 解析编辑器 → 行数据 ----------
+  function runsFromBlock(el) {
+    var runs = [];
+    (function walk(node, b, i, tr) {
+      if (node.nodeType === 3) {
+        if (node.nodeValue) runs.push({ t: node.nodeValue, b: b, i: i, tr: tr });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var tag = node.tagName;
+      var nb = b || tag === 'B' || tag === 'STRONG';
+      var ni = i || tag === 'I' || tag === 'EM';
+      var nt = tr || !!(node.classList && node.classList.contains('tr'));
+      for (var c = node.firstChild; c; c = c.nextSibling) walk(c, nb, ni, nt);
+    })(el, false, false, false);
+    var merged = [];
+    for (var k = 0; k < runs.length; k++) {
+      var r = runs[k];
+      var last = merged[merged.length - 1];
+      if (last && last.b === r.b && last.i === r.i && last.tr === r.tr) last.t += r.t;
+      else merged.push({ t: r.t, b: r.b, i: r.i, tr: r.tr });
+    }
+    return merged;
+  }
+
+  function getBlocks() {
+    var blocks = [];
+    for (var i = 0; i < editor.children.length; i++) {
+      var el = editor.children[i];
+      if (el.classList.contains('ln-blank')) { blocks.push({ type: 'blank' }); continue; }
+      if (el.classList.contains('ln-single')) { blocks.push({ type: 'single' }); continue; }
+      var runs = runsFromBlock(el);
+      // 中文释义：句尾写中文＝整句翻译；单词后写中文＝单词释义
+      var split = splitRunsForCn(runs);
+      var merged = split.runs;
+      var cn = split.cn;
+      if (merged.length === 0) {
+        // 整行只有中文：挂到上面那行英文下面当注释
+        if (cn && blocks.length > 0 && blocks[blocks.length - 1].type === 'solid') {
+          var prev = blocks[blocks.length - 1];
+          prev.cn = prev.cn ? (prev.cn + ' ' + cn) : cn;
+        }
+        continue;
+      }
+      blocks.push({
+        type: 'solid',
+        runs: merged,
+        indent: el.classList.contains('ln-indent'),
+        center: el.classList.contains('ln-center'),
+        cn: cn
+      });
+    }
+    return blocks;
+  }
+
+  // 词性缩写白名单：只有这些才收进中文释义里
+  // （不能只按「字母+句点」判断，否则 dog. / art. 这类句尾单词会被当成缩写吞掉）
+  var POS_SET = {
+    n: 1, v: 1, vt: 1, vi: 1, adj: 1, adv: 1, prep: 1, conj: 1, pron: 1,
+    art: 1, num: 1, int: 1, interj: 1, aux: 1, pl: 1, abbr: 1, phr: 1,
+    pref: 1, suff: 1, part: 1, excl: 1
+  };
+  function isPosAbbr(text) {
+    var m = /^([A-Za-z]{1,7})\.$/.exec(text);
+    return !!m && !!POS_SET[m[1].toLowerCase()];
+  }
+
+  // ---------- 单词释义存储：在右侧预览里双击单词就地添加/修改（小写单词 → 中文） ----------
+  // 渲染时经 lookupGloss 挂到原文对应单词后面（含复数/变形的简单还原）
+  var glossMap = {};
+  // 行注释表：双击两行之间的空白处添加（键 = 渲染队列行序号，值 = 中文）
+  var rowCnMap = {};
+  function normKey(t) {
+    return String(t).replace(/^[^\w']+/, '').replace(/[^\w']+$/, '').toLowerCase();
+  }
+  function lookupGloss(t) {
+    var k = normKey(t);
+    if (!k) return null;
+    if (glossMap[k]) return glossMap[k];
+    // 简单还原复数/变形：foxes → fox，cities → city，dogs → dog
+    if (/ies$/.test(k) && glossMap[k.replace(/ies$/, 'y')]) return glossMap[k.replace(/ies$/, 'y')];
+    if (/(ch|sh|ss|x|z|o)es$/.test(k) && glossMap[k.slice(0, -2)]) return glossMap[k.slice(0, -2)];
+    if (/s$/.test(k) && glossMap[k.slice(0, -1)]) return glossMap[k.slice(0, -1)];
+    return null;
+  }
+  // 把一行里的英文 runs 和中文释义分开。
+  // 规则：
+  //   · 英文后面紧跟中文，并且中文后面还有英文 → 这个中文是单词释义，挂在该英文单词后面。
+  //   · 中文出现在行尾（后面没有英文）→ 整句翻译，作为整行的行间中文释义。
+  //   · n./vt./adj. 等词性缩写放在中文前面时，会一起被收进释义。
+  function splitRunsForCn(runs) {
+    var tokens = [];
+    for (var k = 0; k < runs.length; k++) {
+      var r = runs[k];
+      var re = /([\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]+)|(\s+)|([^\s\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]+)/g;
+      var m;
+      while ((m = re.exec(r.t)) !== null) {
+        if (m[1]) tokens.push({ type: 'cn', text: m[1], b: r.b, i: r.i, tr: r.tr });
+        else if (m[2]) tokens.push({ type: 'sp', text: m[2], b: r.b, i: r.i, tr: r.tr });
+        else tokens.push({ type: 'en', text: m[3], b: r.b, i: r.i, tr: r.tr });
+      }
+    }
+
+    // 把中文前面紧跟的 n./vt./adj. 等词性缩写收进释义里（可连续多个，如 n. v.）
+    for (var k = 0; k < tokens.length; k++) {
+      if (tokens[k].type !== 'cn') continue;
+      var j = k - 1;
+      while (j >= 0 && tokens[j].type === 'sp') j--;
+      while (j >= 0 && tokens[j].type === 'en' && isPosAbbr(tokens[j].text)) {
+        tokens[k].text = tokens[j].text + ' ' + tokens[k].text;
+        tokens[j].type = 'ab';
+        j--;
+        while (j >= 0 && tokens[j].type === 'sp') j--;
+      }
+    }
+
+    var outRuns = [];
+    var blockCn = '';
+    var pendingSp = '';
+
+    function appendBlockCn(text) {
+      if (!text) return;
+      if (blockCn) blockCn += ' ';
+      blockCn += text;
+    }
+
+    for (var k = 0; k < tokens.length; k++) {
+      var tk = tokens[k];
+      if (tk.type === 'ab') continue;
+      if (tk.type === 'sp') { pendingSp += tk.text; continue; }
+
+      if (tk.type === 'en') {
+        var prev = outRuns[outRuns.length - 1];
+        // 没有待 gloss 的前一个 run、样式相同、并且中间没有空格，才合并
+        if (prev && !prev.gloss && prev.b === tk.b && prev.i === tk.i && prev.tr === tk.tr && !pendingSp) {
+          prev.t += tk.text;
+        } else {
+          outRuns.push({ t: pendingSp + tk.text, b: tk.b, i: tk.i, tr: tk.tr });
+        }
+        pendingSp = '';
+        continue;
+      }
+
+      if (tk.type === 'cn') {
+        // 判断后面是否还有英文：有就是单词释义。
+        // 注意：中文后面顺手敲的英文标点（. ? ! " ）等）不算「后面还有英文」——
+        // 否则「熟能生巧.」会被误判成单词释义、挂在句尾那个单词上（2026-10-18 修）。
+        var nextIdx = k + 1, tail = [], hasNextEn = false;
+        while (nextIdx < tokens.length) {
+          var nt = tokens[nextIdx];
+          if (nt.type === 'ab' || nt.type === 'sp') { nextIdx++; continue; }
+          if (nt.type === 'en' && !/[0-9A-Za-z]/.test(nt.text)) { tail.push(nextIdx); nextIdx++; continue; }
+          if (nt.type === 'en') { hasNextEn = true; break; }
+          break;
+        }
+        if (hasNextEn) {
+          var prev = outRuns[outRuns.length - 1];
+          if (prev) {
+            prev.t = prev.t.replace(/\s+$/, '');
+            prev.gloss = (prev.gloss || '') + tk.text;
+          } else {
+            appendBlockCn(tk.text);
+          }
+        } else {
+          // 行尾：中文连同它后面的标点一起作为整句翻译（标点标记为已消费，避免变成孤立的 "." 排到英文里）
+          var cnTxt = tk.text;
+          for (var q = 0; q < tail.length; q++) { cnTxt += tokens[tail[q]].text; tokens[tail[q]].type = 'ab'; }
+          appendBlockCn(cnTxt);
+        }
+        pendingSp = '';
+      }
+    }
+
+    outRuns = outRuns.filter(function (r) { return r.t.replace(/\s/g, '').length > 0; });
+    return { runs: outRuns, cn: blockCn.replace(/\s+/g, ' ').trim() };
+  }
+
+  function countSpaces(segs) {
+    var n = 0;
+    for (var i = 0; i < segs.length; i++) {
+      var m = segs[i].t.match(/ /g);
+      if (m) n += m.length;
+    }
+    return n;
+  }
+
+  // ---------- 换行（支持样式分段 + 两端对齐测量） ----------
+  // 隐藏测量尺：用 DOM 实测宽度，避免 canvas 与实际排版在不同浏览器的差异
+  var ruler = document.createElement('div');
+  ruler.style.cssText = 'position:absolute;top:-99999px;left:0;visibility:hidden;white-space:pre;';
+  document.body.appendChild(ruler);
+  var domWCache = {};
+  function clearMeasureCaches() { domWCache = {}; glossWCache = {}; }
+  function domWidth(text, fontCss, ws, ls) {
+    var key = fontCss + '\u0000' + (ws || 0) + '\u0000' + (ls || 0) + '\u0000' + text;
+    if (domWCache[key] != null) return domWCache[key];
+    var s = document.createElement('span');
+    s.style.font = fontCss;
+    s.style.whiteSpace = 'pre';
+    if (ws) s.style.wordSpacing = ws + 'px';
+    if (ls) s.style.letterSpacing = ls + 'px';   // 字距：测量必须带上，否则换行算窄、实际排版顶出横线
+    s.textContent = text;
+    ruler.appendChild(s);
+    var w = s.getBoundingClientRect().width;
+    ruler.removeChild(s);
+    domWCache[key] = w;
+    return w;
+  }
+
+  // 单词释义（小字中文）也要计入行宽，否则「英文刚好排满 + 后面还挂一串中文」就会顶出横线
+  var glossWCache = {};
+  function glossWidth(text, mctx) {
+    if (!text) return 0;
+    var key = mctx.gFont + '\u0000' + text;
+    if (glossWCache[key] != null) return glossWCache[key];
+    var s = document.createElement('span');
+    s.style.font = mctx.gFont;
+    s.style.whiteSpace = 'pre';
+    s.textContent = text;
+    ruler.appendChild(s);
+    var w = s.getBoundingClientRect().width + mctx.gGap; // .gloss 的 margin-left:0.15em
+    ruler.removeChild(s);
+    glossWCache[key] = w;
+    return w;
+  }
+
+  // 每行固定词数：先按 targetN 个词切段；最后一个词装不下就整词换到下一行。
+  // 不做两端对齐、不压缩词距（2026-10-18 用户要求），词距恒为用户设定的 ws。
+  // targetN <= 0 时退回「按宽度自动装满」的旧行为。
+  function wrapRuns(runs, fontSizePx, maxPx, firstLimit, ws, ls, mctx, targetN) {
+    var tokens = [];
+    for (var k = 0; k < runs.length; k++) {
+      var parts = runs[k].t.split(/(\s+)/);
+      // 释义只挂在最后一个「有文字」的分段上，不能挂在空格上
+      var lastTextIdx = -1;
+      for (var q1 = parts.length - 1; q1 >= 0; q1--) {
+        if (parts[q1].replace(/\s/g, '').length > 0) { lastTextIdx = q1; break; }
+      }
+      for (var j = 0; j < parts.length; j++) {
+        if (parts[j].length === 0) continue;
+        var g = (j === lastTextIdx) ? runs[k].gloss : undefined;
+        // 单词释义表优先：表里有的词，按表里的小字释义挂到该单词后面
+        if (j === lastTextIdx) {
+          var tg = lookupGloss(parts[j]);
+          if (tg) g = tg;
+        }
+        tokens.push({ t: parts[j], b: runs[k].b, i: runs[k].i, tr: runs[k].tr, gloss: g });
+      }
+    }
+    var rows = [];
+    function segFont(s) { return styleFont(s, fontSizePx); }
+    // 一个 token 的宽：英文（按给定词距/字距）+ 挂在其后的中文释义
+    function tokenW(tk, sp) {
+      return domWidth(tk.t, segFont(tk), sp, ls) + (tk.gloss ? glossWidth(tk.gloss, mctx) : 0);
+    }
+    function rowWidth(segs, sp) {
+      var ww = 0;
+      for (var q = 0; q < segs.length; q++) ww += tokenW(segs[q], sp);
+      return ww;
+    }
+    // 把 tokens[i..j) 合并成渲染分段（相邻同样式且无释义的合并）
+    function mergeRange(i, j, limit) {
+      var segs = [];
+      for (var p = i; p < j; p++) {
+        var tk = tokens[p];
+        // 单个词 + 释义就顶满一整行：释义按剩余宽度截断（省略号），绝不越过横线右端
+        if (tk.gloss) {
+          var bare = domWidth(tk.t, segFont(tk), 0, ls);
+          if (bare + glossWidth(tk.gloss, mctx) > limit) {
+            tk.glossClip = Math.max(14, limit - bare - 2);
+          }
+        }
+        var lastSeg = segs[segs.length - 1];
+        // 带释义的英文单词要单独成段，不能和前后合并
+        if (lastSeg && !lastSeg.gloss && !tk.gloss && lastSeg.b === tk.b && lastSeg.i === tk.i && lastSeg.tr === tk.tr) { lastSeg.t += tk.t; }
+        else segs.push({ t: tk.t, b: tk.b, i: tk.i, tr: tk.tr, gloss: tk.gloss, glossClip: tk.glossClip });
+      }
+      if (segs.length) {
+        var tl = segs[segs.length - 1];
+        if (/\s+$/.test(tl.t)) tl.t = tl.t.replace(/\s+$/, '');   // 去掉行尾空白
+      }
+      return segs;
+    }
+    function hasWordFrom(j) {
+      for (var p = j; p < tokens.length; p++) if (tokens[p].t.trim()) return true;
+      return false;
+    }
+    // 从 i 起取 n 个词，返回结束下标（停在下一个词之前，行尾空格不带走）
+    function takeWords(i, n) {
+      var c = 0, j = i;
+      while (j < tokens.length) {
+        if (tokens[j].t.trim()) { if (c >= n) break; c++; }
+        j++;
+      }
+      return j;
+    }
+
+    if (!(targetN > 0)) {
+      // ---------- 旧行为：按宽度自动装满 ----------
+      var cur = [], curW = 0;
+      var limit = (firstLimit != null) ? firstLimit : maxPx;
+      for (var i0 = 0; i0 < tokens.length; i0++) {
+        var tk0 = tokens[i0];
+        var w0 = tokenW(tk0, ws);
+        if (tk0.gloss) {
+          var bare0 = domWidth(tk0.t, segFont(tk0), ws, ls);
+          if (bare0 + glossWidth(tk0.gloss, mctx) > limit) tk0.glossClip = Math.max(14, limit - bare0 - 2);
+        }
+        var hasText = false;
+        for (var q0 = 0; q0 < cur.length; q0++) { if (cur[q0].t.trim()) hasText = true; }
+        if (curW + w0 > limit && hasText) {
+          var tail = cur[cur.length - 1];
+          if (/\s+$/.test(tail.t)) tail.t = tail.t.replace(/\s+$/, '');
+          rows.push({ segs: cur, w: rowWidth(cur, ws), spaces: countSpaces(cur), spacing: ws, last: false });
+          cur = []; curW = 0;
+          limit = maxPx;
+          if (/^\s+$/.test(tk0.t)) continue;
+        }
+        var ls0 = cur[cur.length - 1];
+        if (ls0 && !ls0.gloss && !tk0.gloss && ls0.b === tk0.b && ls0.i === tk0.i && ls0.tr === tk0.tr) { ls0.t += tk0.t; }
+        else cur.push({ t: tk0.t, b: tk0.b, i: tk0.i, tr: tk0.tr, gloss: tk0.gloss, glossClip: tk0.glossClip });
+        curW += w0;
+      }
+      if (cur.length > 0) {
+        var t2 = cur[cur.length - 1];
+        if (/\s+$/.test(t2.t)) t2.t = t2.t.replace(/\s+$/, '');
+        rows.push({ segs: cur, w: rowWidth(cur, ws), spaces: countSpaces(cur), spacing: ws, last: true });
+      }
+      return rows;
+    }
+
+    // ---------- 固定词数：按词切段，装不下就把最后一个词换到下一行 ----------
+    // 不做两端对齐、不压缩词距（2026-10-18 用户要求），词距恒为用户设定的 ws
+    var i = 0;
+    while (i < tokens.length) {
+      while (i < tokens.length && /^\s+$/.test(tokens[i].t)) i++;   // 跳过行首空格
+      if (i >= tokens.length) break;
+      var lim = (rows.length === 0 && firstLimit != null) ? firstLimit : maxPx;
+      var n = targetN, j = takeWords(i, n), segs = null, spacing = ws, last = false;
+      for (;;) {
+        segs = mergeRange(i, j, lim);
+        if (rowWidth(segs, ws) <= lim - 0.5 || n <= 1) break;   // 放得下；或单个词实在放不下，认了
+        n -= 1; j = takeWords(i, n);                            // 最后一个词装不下 → 换到下一行
+      }
+      // 词数是保底不是上限（2026-10-18 用户 that 案例反馈）：行尾还装得下就继续往本行装。
+      // 当前词距差一点装不下时，把本行词距线性微压（w = base0 + 空格数×词距，最低压到 0
+      // ＝字体自带空格宽）把词拉上来；压到头都装不下才让这个词换行。段落末行不外延。
+      while (hasWordFrom(j)) {
+        var j2 = takeWords(i, n + 1);
+        var segs2 = mergeRange(i, j2, lim);
+        if (rowWidth(segs2, ws) <= lim - 0.5) { n += 1; j = j2; segs = segs2; continue; }
+        var base0 = rowWidth(segs2, 0);
+        var spN = countSpaces(segs2);
+        if (base0 <= lim - 0.5 && spN > 0) {
+          var spFit = (lim - 0.5 - base0) / spN;   // 本行需要的词距（按行宽对词距线性反解）
+          if (spFit < ws) { n += 1; j = j2; segs = segs2; spacing = Math.max(0, spFit); continue; }
+        }
+        break;
+      }
+      last = !hasWordFrom(j);
+      rows.push({ segs: segs, w: rowWidth(segs, spacing), spaces: countSpaces(segs), spacing: spacing, last: last });
+      i = j;
+    }
+    return rows;
+  }
+
+  // ---------- 渲染字帖（分页） ----------
+  function render() {
+    // 预览缩放会让 getBoundingClientRect 返回缩放后的尺寸，测量前先归 1
+    var savedZoom = sheetEl.style.zoom;
+    sheetEl.style.zoom = '1';
+    var rowMM = parseFloat(rowMMEl.value);
+    rowMMVal.textContent = rowMM + ' mm';
+    var gapMM = parseFloat(gapMMEl.value);
+    gapMMVal.textContent = gapMM + ' mm';
+    // 斜线格：斜线距倍率（1 = 跟行高等高的 75° 斜线刚好铺满）
+    var slantMult = parseFloat(document.getElementById('slantGap').value) || 1;
+    document.getElementById('slantGapVal').textContent = '×' + slantMult.toFixed(1);
+    var showCn = true;   // 释义面板已去掉，释义始终显示（有没有释义由 glossMap 决定）
+    var cnRatio = CN_RATIO;
+    var cnFont = CN_FONT;
+    var cnColor = CN_COLOR;
+    var bandPX = (rowMM / 3) * PX_PER_MM;
+    var fontSize = bandPX / xhRatio;
+    var cnFontSize = fontSize * cnRatio;
+    var cnLineH = cnFontSize * 1.25;
+    // 每行词数：固定每行装几个词（0/空 = 按宽度自动装满）
+    var wordPerLine = parseInt(wordPerLineEl.value, 10) || 0;
+    wordPerLineValEl.textContent = wordPerLine > 0 ? wordPerLine + ' 词' : '自动';
+    // 词距：把单词间的空格加宽到 N 个字母宽（某行装不下时最后一个词换行，不压缩词距）
+    var wordGapN = parseFloat(wordGapNEl.value);
+    wordGapNValEl.textContent = wordGapN.toFixed(1) + ' 个字母';
+    var baseFont = styleFont({ b: false, i: false }, fontSize);
+    var letterW = domWidth('n', baseFont, 0, 0);
+    // 字距控件已去掉（2026-10-18），恒为 0（字体自带间距）；保留变量以贯通测量/渲染链路
+    var letterSpacing = 0;
+    // 空格实测要把字距算进去，这样「词距 = N 个字母」才准
+    var spaceW = domWidth(' ', baseFont, 0, letterSpacing);
+    var wordSpacing = Math.max(0, wordGapN * letterW - spaceW);
+    // 中文释义的测量上下文：字号/字体/左侧间隙，用于把释义宽度算进行宽
+    var mctx = { gFont: '400 ' + cnFontSize + 'px ' + cnFont, gGap: cnFontSize * 0.15 };
+    var baselineY = 2 * bandPX;
+    var maxPx = contentWidthMM() * PX_PER_MM;
+    var paper = PAPERS[paperName];
+    var pw = landscape ? paper[1] : paper[0];
+    var ph = landscape ? paper[0] : paper[1];
+    var availPX = (ph - 28) * PX_PER_MM; // 上下边距 14mm×2
+
+    sheetEl.innerHTML = '';
+    var blocks = getBlocks();
+
+    var titleVal = document.getElementById('titleInput').value.trim();
+    var headOn = document.getElementById('showHead').checked;
+    var headCustom = document.getElementById('headCustom').value.trim();
+
+    // 展开所有行。行序号 = 队列序号（data-ridx），rowCnMap 的行注释按它挂；
+    // 内容不变时序号稳定，编辑区增删行后注释可能错位（双击重新点一下即可）。
+    var queue = [];
+    function pushQueue(item) {
+      item.ridx = queue.length;
+      item.rowCn = rowCnMap[item.ridx] || '';
+      // 本行下方要挂几条中文（句尾中文 + 行注释），行距不够时自动撑开
+      // （空白/单线行也可能挂行注释，所以统一在这里算，不放在英文行分支里）
+      var cnCount = (item.cn ? 1 : 0) + (item.rowCn ? 1 : 0);
+      item.cnExtraMM = cnCount
+        ? Math.max(0, 0.4 + cnCount * (cnLineH / PX_PER_MM + 0.15) + 0.8 - gapMM)
+        : 0;
+      queue.push(item);
+    }
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.type === 'blank' || b.type === 'single') { pushQueue({ kind: b.type }); continue; }
+      var indentPx = b.indent ? fontSize * 2 : 0;
+      var wrapped = wrapRuns(b.runs, fontSize, maxPx, b.indent ? maxPx - indentPx : null, wordSpacing, letterSpacing, mctx, wordPerLine);
+      for (var w = 0; w < wrapped.length; w++) {
+        var isLast = (w === wrapped.length - 1);
+        pushQueue({
+          kind: 'text', row: wrapped[w], style: b.type,
+          indentPx: (w === 0 && b.indent) ? indentPx : 0,
+          center: !!b.center,
+          cn: (isLast && showCn) ? b.cn : '',
+          cnLeft: b.indent ? indentPx : 0
+        });
+      }
+    }
+
+    var page = null, content = null, used = 0, firstPage = true;
+    var pageCount = 0, diagPid = null;
+    function newPage() {
+      page = document.createElement('div');
+      page.className = 'page';
+      content = document.createElement('div');
+      content.className = 'page-content';
+      page.appendChild(content);
+      sheetEl.appendChild(page);
+      // 斜线格：每页注入一次斜线图案 defs，行内矩形引用它
+      if (gridMode === 'slant') {
+        pageCount++;
+        diagPid = 'hsdiag' + pageCount;
+        var H = rowMM * PX_PER_MM;
+        // 斜线约 69°（水平间距 ≈ 0.38×行高，对齐主流衡水体字帖的疏密），×倍率调疏密
+        var dx = H * 0.38 * slantMult;
+        // 线向：斜线（/）或竖线（正体字配竖线更搭）
+        var lineGeom = slantDir === 'vert'
+          ? '<line x1="0.5" y1="0" x2="0.5" y2="' + H + '"'
+          : '<line x1="0" y1="' + H + '" x2="' + dx + '" y2="0"';
+        var defsSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        defsSvg.setAttribute('width', '0');
+        defsSvg.setAttribute('height', '0');
+        defsSvg.style.position = 'absolute';
+        defsSvg.innerHTML = '<defs><pattern id="' + diagPid + '" patternUnits="userSpaceOnUse" width="' + dx + '" height="' + H + '">' +
+          lineGeom + ' stroke="' + shadeColor(lineColor, -0.62) + '" stroke-width="1"/>' +
+          '</pattern></defs>';
+        content.appendChild(defsSvg);
+      } else {
+        diagPid = null;
+      }
+      if (firstPage) {
+        if (titleVal) {
+          var t = document.createElement('div');
+          t.className = 'sheet-title show';
+          t.textContent = titleVal;
+          t.style.fontFamily = curFamily;
+          t.style.fontSize = Math.max(fontSize * 1.15, 16) + 'px';
+          content.appendChild(t);
+        }
+        if (headOn) {
+          var hd = document.createElement('div');
+          hd.className = 'page-head show';
+          if (headCustom) {
+            var c = document.createElement('span');
+            c.className = 'custom';
+            c.textContent = headCustom;
+            hd.appendChild(c);
+          } else {
+            ['姓名', '班级', '日期'].forEach(function (lab) {
+              var sp = document.createElement('span');
+              sp.textContent = lab + ' ';
+              var bl = document.createElement('span');
+              bl.className = 'blank';
+              sp.appendChild(bl);
+              hd.appendChild(sp);
+            });
+          }
+          content.appendChild(hd);
+        }
+        firstPage = false;
+      }
+      // 实测标题/页眉的真实占位高度（扣掉 .page-content 自己的 padding）：
+      // 以前用经验公式估算，偏小 → 第一页多算一行 → 末行装不下被浏览器
+      // 推到下一页，于是出现「整页只有一行、下面全空」的情况
+      var cs = window.getComputedStyle(content);
+      var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      used = Math.max(0, content.getBoundingClientRect().height - pad);
+    }
+
+    function gridPositions(type) {
+      if (type === 'single' || gridMode === 'single') {
+        return [{ top: (2 * rowMM / 3) + 'mm', cls: 'base' }];
+      }
+      if (gridMode === 'slant') {
+        // 斜线格：顶线 + 基线 + 底线（行内再铺斜向引导线，见 makeRowInto）
+        return [
+          { top: '0mm', cls: 'aux' },
+          { top: (2 * rowMM / 3) + 'mm', cls: 'base' },
+          { top: rowMM + 'mm', cls: 'aux' }
+        ];
+      }
+      if (gridMode === 'four') {
+        return [
+          { top: '0mm', cls: '' },
+          { top: (rowMM / 3) + 'mm', cls: '' },
+          { top: (2 * rowMM / 3) + 'mm', cls: 'base' },
+          { top: rowMM + 'mm', cls: '' }
+        ];
+      }
+      // 双线
+      return [
+        { top: (rowMM / 3) + 'mm', cls: 'dash' },
+        { top: (2 * rowMM / 3) + 'mm', cls: 'base' }
+      ];
+    }
+
+    function makeRowInto(contentEl, item) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.setAttribute('data-ridx', item.ridx);   // 行注释（rowCnMap）按队列序号挂
+      row.style.height = rowMM + 'mm';
+      row.style.marginBottom = gapMM + 'mm';
+      var pos = gridPositions(item.kind === 'text' ? item.style : item.kind);
+      for (var p = 0; p < pos.length; p++) {
+        var gl = document.createElement('div');
+        gl.className = 'gl ' + pos[p].cls;
+        gl.style.top = pos[p].top;
+        gl.style.borderTopColor = pos[p].cls === 'base' ? lineColor
+          : (pos[p].cls === 'dash' ? shadeColor(lineColor, -0.12)
+          : (pos[p].cls === 'aux' ? shadeColor(lineColor, -0.25) : shadeColor(lineColor, -0.45)));
+        row.appendChild(gl);
+      }
+      // 斜线格：铺斜向引导线。图案 defs 每页注入一次（见 newPage），行里只放一个引用矩形。
+      // 用内联 SVG 而不是 CSS 背景：打印时不依赖「背景图形」开关，导出图片也能带上。
+      if (gridMode === 'slant' && diagPid) {
+        var dg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        dg.setAttribute('class', 'diag');
+        dg.innerHTML = '<rect width="100%" height="100%" fill="url(#' + diagPid + ')"/>';
+        row.appendChild(dg);
+      }
+      if (item.kind === 'text') {
+        var rowData = item.row;
+        var lb = document.createElement('span');
+        lb.className = 'lb';
+        if (item.center) {
+          row.style.textAlign = 'center';   // 居中行：整行文字块在格线内居中
+        }
+        if (item.indentPx > 0) lb.style.marginLeft = item.indentPx + 'px';
+        // 不再做两端对齐：装不下的单词直接换行（2026-10-18 用户要求）
+        var bm = document.createElement('span');
+        bm.className = 'bm';
+        bm.style.height = baselineY + 'px';
+        lb.appendChild(bm);
+        for (var s = 0; s < rowData.segs.length; s++) {
+          var seg = rowData.segs[s];
+          var tx = document.createElement('span');
+          tx.className = 'tx' + (seg.tr ? ' trace' : '');
+          tx.style.fontFamily = curFamily;
+          tx.style.fontWeight = seg.b ? '700' : '400';
+          tx.style.fontStyle = italStyle(seg);
+          tx.textContent = seg.t;
+          tx.style.fontSize = fontSize + 'px';
+          if (rowData.spacing) tx.style.wordSpacing = rowData.spacing + 'px';
+          if (letterSpacing) tx.style.letterSpacing = letterSpacing + 'px';
+          lb.appendChild(tx);
+          if (seg.gloss) {
+            var gl = document.createElement('span');
+            gl.className = 'gloss';
+            gl.textContent = seg.gloss;
+            gl.style.fontSize = cnFontSize + 'px';
+            gl.style.fontFamily = cnFont;
+            gl.style.color = cnColor;
+            // 释义太长、连一个词都放不下时按剩余宽度截断，保证不越过横线右端
+            if (seg.glossClip) {
+              gl.style.display = 'inline-block';
+              gl.style.maxWidth = seg.glossClip + 'px';
+              gl.style.overflow = 'hidden';
+              gl.style.textOverflow = 'ellipsis';
+              gl.style.verticalAlign = 'sub';
+            }
+            lb.appendChild(gl);
+          }
+        }
+        row.appendChild(lb);
+      }
+      // 中文释义：小字挂在英文行下方、下一行英文上方的空隙里
+      if (item.cn) {
+        var cnEl = document.createElement('div');
+        cnEl.className = 'cn';
+        cnEl.textContent = item.cn;
+        cnEl.style.top = (rowMM + 0.4) + 'mm';
+        if (item.center) {
+          cnEl.style.left = '0'; cnEl.style.textAlign = 'center';   // 居中行的释义也居中
+        } else {
+          cnEl.style.left = (item.cnLeft || 0) + 'px';
+        }
+        cnEl.style.right = '0';
+        cnEl.style.fontSize = cnFontSize + 'px';
+        cnEl.style.fontFamily = cnFont;
+        cnEl.style.color = cnColor;
+        row.appendChild(cnEl);
+        row.style.marginBottom = (gapMM + (item.cnExtraMM || 0)) + 'mm';
+      }
+      // 行注释：双击行间空白添加的那条，与句尾中文可叠加（句尾中文在上，行注释在下）
+      if (item.rowCn) {
+        var rcEl = document.createElement('div');
+        rcEl.className = 'cn rowcn';
+        rcEl.textContent = item.rowCn;
+        rcEl.style.top = (rowMM + 0.4 + (item.cn ? cnLineH / PX_PER_MM + 0.15 : 0)) + 'mm';
+        if (item.center) {
+          rcEl.style.left = '0'; rcEl.style.textAlign = 'center';
+        } else {
+          rcEl.style.left = (item.cnLeft || 0) + 'px';
+        }
+        rcEl.style.right = '0';
+        rcEl.style.fontSize = cnFontSize + 'px';
+        rcEl.style.fontFamily = cnFont;
+        rcEl.style.color = cnColor;
+        rcEl.title = '双击可修改，清空回车即删除';
+        row.appendChild(rcEl);
+        row.style.marginBottom = (gapMM + (item.cnExtraMM || 0)) + 'mm';
+      }
+      contentEl.appendChild(row);
+    }
+
+    for (var q = 0; q < queue.length; q++) {
+      var item = queue[q];
+      var rowPX = rowMM * PX_PER_MM, gapPX = gapMM * PX_PER_MM;
+      var extraPX = (item.cnExtraMM || 0) * PX_PER_MM;
+      if (page === null || used + rowPX + gapPX + extraPX > availPX + 0.5) { newPage(); }
+      makeRowInto(content, item);
+      used += rowPX + gapPX + extraPX;
+    }
+    if (queue.length === 0) newPage();
+    // 孤行兜底：扫描相邻页，如果下一页只剩一行，从上一页挪一行过来，避免出现「某词独占整页、下面全空」
+    var pages = sheetEl.querySelectorAll('.page');
+    for (var pi = 0; pi + 1 < pages.length; pi++) {
+      var curContent = pages[pi].firstElementChild;
+      var nextContent = pages[pi + 1].firstElementChild;
+      if (curContent && nextContent && nextContent.children.length <= 1) {
+        var curRows = curContent.children;
+        if (curRows.length >= 2) {
+          var moved = curRows[curRows.length - 1];
+          curContent.removeChild(moved);
+          nextContent.insertBefore(moved, nextContent.firstElementChild);
+        }
+      }
+    }
+    // 动态基线校准：文字视觉基线 = 行盒基线（.bm 底边）+ top 修正。
+    // 行盒基线相对格线的偏移随字体而不同（bm 底边 − 基线格线 y = delta），
+    // 以前写死 -1.05mm 只对舒窈准，换字体（Varela/Istok）文字就浮出横线。
+    // 这里每帧实测 delta，把小写墨迹底边钉在基线格线描边内 0.85px 处。
+    (function () {
+      var tx0 = sheetEl.querySelector('.row .tx');
+      if (!tx0) return;
+      var lb = tx0.closest('.lb');
+      var bm = lb && lb.querySelector('.bm');
+      var row = tx0.closest('.row');
+      var base = row && (row.querySelector('.gl.base') || row.querySelector('.gl'));
+      if (!bm || !base) return;
+      var delta = bm.getBoundingClientRect().bottom - base.getBoundingClientRect().top;
+      var fix = (0.85 - delta); // px；0.85 = 墨迹底边落进 0.6mm 线宽描边的上沿
+      var v = fix + 'px';
+      sheetEl.style.setProperty('--tx-fix', v);
+      // 每页也设一份：导出图片时只克隆 .page，clone 里要能取到这个变量
+      var pg = sheetEl.querySelectorAll('.page');
+      for (var pp = 0; pp < pg.length; pp++) pg[pp].style.setProperty('--tx-fix', v);
+    })();
+    // 行溢出自检（兜底）：换行测量和实际渲染万一不一致（字体加载时序、
+    // 继承环境差异等），两端对齐的行不会收缩只会向右顶出横线。
+    // 实测每个 .lb：内容宽 > 盒宽就清缓存整页重排一次（只补一次，防死循环）。
+    if (!render._reflowed) {
+      var lbs = sheetEl.querySelectorAll('.lb.just');
+      for (var bi = 0; bi < lbs.length; bi++) {
+        if (lbs[bi].scrollWidth > lbs[bi].clientWidth + 0.5) {
+          render._reflowed = true;
+          clearMeasureCaches();
+          render();
+          render._reflowed = false;
+          return;
+        }
+      }
+    }
+    sheetEl.style.zoom = savedZoom;
+  }
+
+  // 颜色工具：f>0 变深，f<0 向白变浅
+  function shadeColor(hex, f) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    function mix(c) {
+      var v = f >= 0 ? Math.round(c * (1 - f)) : Math.round(c + (255 - c) * (-f));
+      return Math.max(0, Math.min(255, v));
+    }
+    return 'rgb(' + mix(r) + ',' + mix(g) + ',' + mix(b) + ')';
+  }
+
+  // ---------- 控件事件 ----------
+  var debounce2;
+  document.getElementById('titleInput').addEventListener('input', function () { clearTimeout(debounce2); debounce2 = setTimeout(render, 120); });
+  document.getElementById('headCustom').addEventListener('input', function () { clearTimeout(debounce2); debounce2 = setTimeout(render, 120); });
+  document.getElementById('showHead').addEventListener('change', render);
+  rowMMEl.addEventListener('input', render);
+  gapMMEl.addEventListener('input', render);
+  wordGapNEl.addEventListener('input', render);
+  wordPerLineEl.addEventListener('input', render);
+  document.getElementById('lineColor').addEventListener('input', function () {
+    lineColor = this.value;
+    render();
+  });
+  // 配色预设小圆点：一键换格线颜色
+  Array.prototype.forEach.call(document.querySelectorAll('.swatch'), function (sw) {
+    sw.addEventListener('click', function () {
+      lineColor = sw.getAttribute('data-c');
+      document.getElementById('lineColor').value = lineColor;
+      render();
+    });
+  });
+  // 斜线格：斜线距
+  document.getElementById('slantGap').addEventListener('input', render);
+  document.getElementById('paperSel').addEventListener('change', function () {
+    paperName = this.value;
+    applyPaper();
+    render();
+  });
+  document.getElementById('orientSeg').addEventListener('click', function (e) {
+    if (e.target.tagName !== 'BUTTON') return;
+    landscape = e.target.getAttribute('data-o') === 'landscape';
+    var btns = this.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('on');
+    e.target.classList.add('on');
+    applyPaper();
+    render();
+  });
+  document.getElementById('fontSel').addEventListener('change', function () {
+    curFamily = this.value;
+    xhRatio = FALLBACK.xh;
+    measureFont();
+    document.fonts.load('100px ' + curFamily).then(function () {
+      clearMeasureCaches();   // 旧字体的测宽缓存全部作废
+      measureFont();
+      render();
+    });
+    render();
+  });
+  document.getElementById('gridSeg').addEventListener('click', function (e) {
+    if (e.target.tagName !== 'BUTTON') return;
+    gridMode = e.target.getAttribute('data-g');
+    var btns = this.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('on');
+    e.target.classList.add('on');
+    // 斜线距滑块只在斜线格模式下显示
+    document.getElementById('slantCell').style.display = gridMode === 'slant' ? '' : 'none';
+    document.getElementById('slantDirCell').style.display = gridMode === 'slant' ? '' : 'none';
+    render();
+  });
+  // 斜线格：引导线方向（斜线 / 竖线）
+  document.getElementById('slantDirSeg').addEventListener('click', function (e) {
+    if (e.target.tagName !== 'BUTTON') return;
+    slantDir = e.target.getAttribute('data-d');
+    var btns = this.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('on');
+    e.target.classList.add('on');
+    render();
+  });
+
+  // 左右分栏：拖动中缝调左栏宽度（320–720px）
+  (function () {
+    var dv = document.getElementById('divider');
+    var dragging = false;
+    dv.addEventListener('mousedown', function (e) {
+      dragging = true;
+      dv.classList.add('drag');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!dragging) return;
+      var w = Math.min(720, Math.max(320, e.clientX));
+      document.documentElement.style.setProperty('--side-w', w + 'px');
+    });
+    document.addEventListener('mouseup', function () {
+      if (!dragging) return;
+      dragging = false;
+      dv.classList.remove('drag');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
+  })();
+
+  // 预览缩放（仅屏幕预览，打印始终 1:1）
+  var zoomPct = 100;
+  function applyZoom() {
+    sheetEl.style.zoom = zoomPct / 100;
+    document.getElementById('zoomPct').textContent = zoomPct + '%';
+  }
+  document.getElementById('zoomIn').addEventListener('click', function () {
+    zoomPct = Math.min(200, zoomPct + 10); applyZoom();
+  });
+  document.getElementById('zoomOut').addEventListener('click', function () {
+    zoomPct = Math.max(50, zoomPct - 10); applyZoom();
+  });
+  document.getElementById('zoomReset').addEventListener('click', function () {
+    zoomPct = 100; applyZoom();
+  });
+
+  // ---------- 预览双击 → 就地添加/修改中文 ----------
+  // ① 双击英文单词 → 单词释义：存在 glossMap（小写单词 → 中文），渲染时经 lookupGloss
+  //    挂到单词后面（同一单词的所有出现都会挂上，复数/变形如 foxes→fox 也能认）。
+  // ② 双击行间空白 / 行的空白处 → 行注释：存在 rowCnMap（行序号 → 中文），渲染时挂在
+  //    该行下方、下一行上方的空隙里；双击已有注释小字可改，清空回车即删除。
+  // 行序号 = 渲染队列序号（每行 data-ridx），内容不变时稳定；编辑区增删行后可能错位，
+  // 重新双击点一下即可。回车保存、清空删除、Esc 取消。
+  var glossPop = document.getElementById('glossPop');
+  var glossPopInput = document.getElementById('glossPopInput');
+  var glossPopMode = null;   // 'word' 单词释义 | 'row' 行注释
+  var glossPopKey = null;    // word: 小写单词；row: 行序号（数字）
+  function openGlossPop(mode, key, prefill, rect) {
+    glossPopMode = mode;
+    glossPopKey = key;
+    glossPopInput.value = prefill || '';
+    glossPopInput.placeholder = mode === 'word' ? '中文释义' : '整行中文注释';
+    glossPop.style.display = 'flex';
+    // 定位到目标下方；预览可能被缩放，getBoundingClientRect 已是屏幕坐标
+    var stage = document.getElementById('stage');
+    var sr = stage.getBoundingClientRect();
+    var left = Math.min(Math.max(8, rect.left - sr.left + stage.scrollLeft), stage.clientWidth - 250);
+    var top = rect.bottom - sr.top + stage.scrollTop + 6;
+    glossPop.style.left = left + 'px';
+    glossPop.style.top = top + 'px';
+    glossPopInput.focus();
+    glossPopInput.select();
+  }
+  function closeGlossPop(save) {
+    if (glossPop.style.display === 'none') return;
+    if (save && glossPopKey != null) {
+      var v = glossPopInput.value.trim();
+      if (glossPopMode === 'word') {
+        if (v) glossMap[glossPopKey] = v;
+        else delete glossMap[glossPopKey];
+        clearMeasureCaches();   // 释义宽度变了，行宽缓存全部作废
+      } else if (glossPopMode === 'row') {
+        if (v) rowCnMap[glossPopKey] = v;
+        else delete rowCnMap[glossPopKey];
+      }
+      render();
+    }
+    glossPop.style.display = 'none';
+    glossPopMode = null;
+    glossPopKey = null;
+  }
+  sheetEl.addEventListener('dblclick', function (e) {
+    // ① 双击英文单词 → 单词释义
+    var tx = e.target.closest ? e.target.closest('.tx') : null;
+    if (tx && sheetEl.contains(tx)) {
+      var sel = window.getSelection();
+      var w = sel && sel.rangeCount ? sel.toString() : '';
+      // 双击选中的就是整个单词；稳妥起见再做一次单词边界归整
+      w = (w.match(/[A-Za-z][A-Za-z'\u2019-]*/) || [''])[0].replace(/[-'\u2019]+$/, '');
+      var key = normKey(w);
+      if (!key) return;
+      openGlossPop('word', key, glossMap[key] || lookupGloss(w) || '', sel.getRangeAt(0).getBoundingClientRect());
+      e.preventDefault();
+      return;
+    }
+    // ② 双击已有行注释小字 → 编辑这一条
+    var rcn = e.target.closest ? e.target.closest('.rowcn') : null;
+    if (rcn && sheetEl.contains(rcn)) {
+      var row0 = rcn.closest('.row');
+      var ridx0 = row0 && row0.getAttribute('data-ridx');
+      if (ridx0 != null && rowCnMap[ridx0] != null) {
+        openGlossPop('row', parseInt(ridx0, 10), rowCnMap[ridx0], rcn.getBoundingClientRect());
+        e.preventDefault();
+      }
+      return;
+    }
+    // 双击句尾中文（编辑区写法的那条小字）不做事：它要在编辑区里改
+    if (e.target.closest && e.target.closest('.cn')) return;
+    // ③ 双击行间空白（或某行的空白处）→ 给上方那行加/发行注释
+    var rows = sheetEl.querySelectorAll('.row');
+    var y = e.clientY;
+    var target = null;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (y >= rows[i].getBoundingClientRect().top) { target = rows[i]; break; }
+    }
+    if (!target) return;
+    var tr0 = target.getBoundingClientRect();
+    // 点得太靠下（页面底部大片空白）就不认定是给最后一行加注释
+    if (y - tr0.bottom > tr0.height * 2.2) return;
+    var ridx = target.getAttribute('data-ridx');
+    if (ridx == null) return;
+    openGlossPop('row', parseInt(ridx, 10), rowCnMap[ridx] || '', tr0);
+    e.preventDefault();
+  });
+  glossPopInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); closeGlossPop(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeGlossPop(false); }
+  });
+  glossPopInput.addEventListener('blur', function () { closeGlossPop(true); });
+
+  // 另存为 PDF：浏览器用文档标题作为 PDF 默认文件名
+  var isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
+  var printHint = document.getElementById('printHint');
+  printHint.textContent = isSafari
+    ? 'Safari：打印框左下角「PDF ▾」→ 存储为 PDF'
+    : '导出 PDF：打印框里切「另存为 PDF」';
+
+  document.getElementById('printBtn').addEventListener('click', function () {
+    var d = new Date();
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    document.title = '衡水体-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
+    window.print();
+  });
+
+  // ---------- 导出图片（每页一张 PNG，2 倍高清） ----------
+  function collectCss() {
+    var css = '';
+    for (var i = 0; i < document.styleSheets.length; i++) {
+      var rules;
+      try { rules = document.styleSheets[i].cssRules; } catch (e) { continue; }
+      if (!rules) continue;
+      for (var j = 0; j < rules.length; j++) css += rules[j].cssText + '\n';
+    }
+    return css;
+  }
+  /* 导出到 SVG 时 foreignObject 里没有 <body>，body 上的 font-size / line-height 不会生效，
+     后代会退回 UA 默认的 16px / normal，行盒基线整体上移约 6px → 英文不贴线（2026-10-09 用户反馈）。
+     这里把「页面上 .page 的父元素」的可继承排版属性搬到包裹层：
+     line-height 要换算成「无单位倍数」，不能直接抄 px，否则后代不再按自身字号缩放。 */
+  function inheritCss(el) {
+    var src = (el && el.parentElement) ? getComputedStyle(el.parentElement) : getComputedStyle(document.body);
+    var props = ['font-family', 'font-weight', 'font-style', 'font-variant', 'font-stretch',
+      'letter-spacing', 'word-spacing', 'text-align', 'text-indent', 'text-transform',
+      'color', 'direction', 'white-space', 'tab-size', 'font-kerning'];
+    var out = '';
+    for (var i = 0; i < props.length; i++) {
+      var v = src.getPropertyValue(props[i]);
+      if (v) out += props[i] + ':' + v + ';';
+    }
+    var fs = parseFloat(src.fontSize) || 16;
+    var lh = parseFloat(src.lineHeight);
+    out += 'font-size:' + fs + 'px;';
+    out += 'line-height:' + ((isFinite(lh) && lh > 0) ? (lh / fs) : (src.lineHeight || 'normal')) + ';';
+    return out.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function pageToSvg(pageEl, css, wpx, hpx, scale) {
+    var clone = pageEl.cloneNode(true);
+    clone.style.margin = '0';
+    clone.style.boxShadow = 'none';
+    clone.style.minHeight = '0';
+    clone.style.height = hpx + 'px';
+    var contentClone = clone.querySelector('.page-content');
+    if (contentClone) contentClone.style.paddingBottom = '0';
+    var xml = new XMLSerializer().serializeToString(clone);
+    var inh = inheritCss(pageEl);
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + (wpx * scale) + '" height="' + (hpx * scale) +
+      '" viewBox="0 0 ' + wpx + ' ' + hpx + '">' +
+      '<foreignObject x="0" y="0" width="' + wpx + '" height="' + hpx + '">' +
+      '<div xmlns="http://www.w3.org/1999/xhtml" style="width:' + wpx + 'px;height:' + hpx + 'px;' + inh + '">' +
+      '<style>' + css + '</style>' + xml +
+      '</div></foreignObject></svg>';
+  }
+  var exporting = false;
+  function exportImages() {
+    if (exporting) return;
+    var btn = document.getElementById('exportImgBtn');
+    exporting = true;
+    var oldText = btn.textContent;
+    btn.textContent = '导出中…';
+    var savedZoom = sheetEl.style.zoom;
+    sheetEl.style.zoom = '1';
+    var pages = sheetEl.querySelectorAll('.page');
+    var paper = PAPERS[paperName];
+    var wmm = landscape ? paper[1] : paper[0];
+    var hmm = landscape ? paper[0] : paper[1];
+    var wpx = wmm * PX_PER_MM, scale = 2;
+    function pageH(pageEl) {
+      var contentEl = pageEl.querySelector('.page-content');
+      if (!contentEl) return Math.round(hmm * PX_PER_MM);
+      var padBottom = parseFloat(getComputedStyle(contentEl).paddingBottom || 0);
+      var used = Math.max(contentEl.scrollHeight - padBottom, 10);
+      var headEl = pageEl.querySelector('.page-head');
+      if (headEl && getComputedStyle(headEl).display !== 'none') {
+        used += headEl.offsetHeight + parseFloat(getComputedStyle(headEl).marginBottom || 0);
+      }
+      return Math.max(Math.round(used), 10);
+    }
+    var css = collectCss();
+    var d = new Date();
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    var stamp = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
+    var idx = 0;
+    function finish() {
+      sheetEl.style.zoom = savedZoom;
+      exporting = false;
+      btn.textContent = oldText;
+      printHint.textContent = '已导出 ' + pages.length + ' 张 PNG（2 倍高清，按内容高度裁切）到下载文件夹。';
+    }
+    function next() {
+      if (idx >= pages.length) { finish(); return; }
+      var hpx = pageH(pages[idx]);
+      var img = new Image();
+      img.onload = function () {
+        var cv = document.createElement('canvas');
+        cv.width = Math.round(wpx * scale);
+        cv.height = Math.round(hpx * scale);
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (blob) {
+          if (blob) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = '衡水体-' + stamp + '-p' + (idx + 1) + '.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+          }
+          idx++;
+          next();
+        }, 'image/png');
+      };
+      img.onerror = function () { idx++; next(); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pageToSvg(pages[idx], css, wpx, hpx, scale));
+    }
+    next();
+  }
+  document.getElementById('exportImgBtn').addEventListener('click', exportImages);
+
+  // 使用说明弹窗
+  var helpMask = document.getElementById('helpMask');
+  document.getElementById('helpBtn').addEventListener('click', function () {
+    helpMask.classList.add('show');
+  });
+  document.getElementById('helpClose').addEventListener('click', function () {
+    helpMask.classList.remove('show');
+  });
+  helpMask.addEventListener('click', function (e) {
+    if (e.target === helpMask) helpMask.classList.remove('show');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') helpMask.classList.remove('show');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

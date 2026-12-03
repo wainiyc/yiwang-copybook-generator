@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>奕旺衡水体字帖生成器</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <!-- ==================== 左侧设置栏 ==================== -->
+  <aside class="sidebar no-print">
+    <div class="side-inner">
+
+      <header class="brand">
+        <div class="brand-mark">奕</div>
+        <div class="brand-text">
+          <h1>奕旺衡水体字帖生成器</h1>
+          <p>英语字帖排版 · 离线可用</p>
+        </div>
+        <button class="mini" id="helpBtn">使用说明</button>
+      </header>
+
+      <!-- 标题 / 页眉 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-dot"></span>
+          <span class="panel-title">标题与页眉</span>
+        </div>
+        <div class="field">
+          <span class="field-label">字帖标题</span>
+          <input type="text" id="titleInput" class="title-input" placeholder="可选，居中显示在第一页顶部">
+        </div>
+        <div class="field">
+          <span class="field-label">页眉</span>
+          <div class="field-inline">
+            <label class="chk"><input type="checkbox" id="showHead"> 显示</label>
+            <input type="text" id="headCustom" class="head-input grow" placeholder="自定义页眉（留空则用 姓名 / 班级 / 日期）">
+          </div>
+        </div>
+      </section>
+
+      <!-- 版面设计 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-dot"></span>
+          <span class="panel-title">版面设计</span>
+          <span class="panel-tail">实时预览</span>
+        </div>
+
+        <div class="field">
+          <span class="field-label">字体</span>
+          <select id="fontSel">
+            <option value="HengshuiTi" selected>舒窈衡水体（斜体 · 原版）</option>
+            <option value="HengshuiTiUp">舒窈衡水体（正体）</option>
+            <option value="IstokTi">Istok 粗斜体</option>
+            <option value="VarelaRound">Varela 圆体</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <span class="field-label">纸张</span>
+          <select id="paperSel">
+            <option value="A4" selected>A4　210 × 297 mm</option>
+            <option value="B5">B5　176 × 250 mm</option>
+            <option value="K16">16K　185 × 260 mm</option>
+            <option value="A3">A3　297 × 420 mm</option>
+            <option value="Letter">Letter　216 × 279 mm</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <span class="field-label">方向</span>
+          <div class="seg" id="orientSeg">
+            <button data-o="portrait" class="on">纵向</button>
+            <button data-o="landscape">横向</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">格线</span>
+          <div class="seg" id="gridSeg">
+            <button data-g="single">单线</button>
+            <button data-g="two" class="on">双线</button>
+            <button data-g="four">四线三格</button>
+            <button data-g="slant">斜线格</button>
+          </div>
+        </div>
+
+        <div class="grid2" style="margin-top:12px">
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">行高</span>
+              <span class="val" id="rowMMVal">8.5 mm</span>
+            </div>
+            <input type="range" id="rowMM" min="6" max="16" step="0.5" value="8.5">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">行距</span>
+              <span class="val" id="gapMMVal">4 mm</span>
+            </div>
+            <input type="range" id="gapMM" min="0" max="15" step="0.5" value="4">
+          </div>
+
+          <div class="slider-field span-2">
+            <div class="slider-top">
+              <span class="field-label">字号</span>
+              <span class="val" id="fontScaleVal">100%</span>
+            </div>
+            <input type="range" id="fontScale" min="70" max="130" step="5" value="100">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">每行词数</span>
+              <span class="val" id="wordPerLineVal">11 词</span>
+            </div>
+            <input type="range" id="wordPerLine" min="4" max="20" step="1" value="11">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">词距</span>
+              <span class="val" id="wordGapNVal">1.2 个字母</span>
+            </div>
+            <input type="range" id="wordGapN" min="0.5" max="3" step="0.1" value="1.2">
+          </div>
+
+          <div class="slider-field span-2" id="slantCell" style="display:none">
+            <div class="slider-top">
+              <span class="field-label">斜线距</span>
+              <span class="val" id="slantGapVal">×1.0</span>
+            </div>
+            <input type="range" id="slantGap" min="0.5" max="2.5" step="0.1" value="1">
+          </div>
+
+          <div class="field span-2" id="slantDirCell" style="display:none">
+            <span class="field-label">引导线方向</span>
+            <div class="seg" id="slantDirSeg">
+              <button data-d="slant" class="on">斜线</button>
+              <button data-d="vert">竖线</button>
+            </div>
+          </div>
+
+          <div class="field span-2">
+            <span class="field-label">格线颜色</span>
+            <div class="field-inline">
+              <input type="color" id="lineColor" value="#d65c5c">
+              <button class="swatch" data-c="#d65c5c" style="background:#d65c5c" title="红（默认）"></button>
+              <button class="swatch" data-c="#ba8058" style="background:#ba8058" title="暖棕"></button>
+              <button class="swatch" data-c="#729a88" style="background:#729a88" title="灰绿"></button>
+            </div>
+          </div>
+        </div>
+
+        <p class="hint">字号 100% ＝ 小写字母高度正好占满一格；格线会随字号一起缩放，字大字小都贴着线。词距按小写 n 的宽度计；某行装不下时自动换行，绝不顶出横线右端。斜线格＝顶线＋基线＋底线，行内铺引导线。</p>
+      </section>
+
+      <!-- 细节调整 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-dot"></span>
+          <span class="panel-title">细节调整</span>
+          <span class="panel-tail">打印更整齐</span>
+        </div>
+
+        <div class="field">
+          <div class="field-inline" style="justify-content:space-between">
+            <label class="chk"><input type="checkbox" id="balanceChk" checked> 末行均衡</label>
+            <span class="field-label" style="font-weight:400">末行只剩一两个词时自动匀行</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">描红浓度</span>
+          <div class="seg" id="traceSeg">
+            <button data-t="#dedede">浅</button>
+            <button data-t="#c9c9c9" class="on">中</button>
+            <button data-t="#9a9a9a">深</button>
+          </div>
+        </div>
+
+        <div class="grid2" style="margin-top:11px">
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">上下边距</span>
+              <span class="val" id="marginTBVal">14 mm</span>
+            </div>
+            <input type="range" id="marginTB" min="8" max="30" step="1" value="14">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-top">
+              <span class="field-label">左右边距</span>
+              <span class="val" id="marginLRVal">19 mm</span>
+            </div>
+            <input type="range" id="marginLR" min="12" max="30" step="1" value="19">
+          </div>
+        </div>
+
+        <p class="hint" id="marginHint" style="display:none">左右边距低于 19mm 时，部分打印机会裁掉行尾字母，建议保持 19mm。</p>
+
+        <div class="field" style="margin-top:11px">
+          <label class="chk"><input type="checkbox" id="pageNumChk" checked> 页脚页码</label>
+        </div>
+      </section>
+
+      <!-- 原文内容 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-dot"></span>
+          <span class="panel-title">原文内容</span>
+          <span class="panel-tail">纯英文 · 回车换行</span>
+        </div>
+
+        <div class="toolbar">
+          <button class="mini" id="indentBtn" title="本行首行缩进">缩进</button>
+          <button class="mini" id="boldBtn" title="加粗选中内容">加粗</button>
+          <button class="mini" id="centerBtn" title="本行居中">居中</button>
+          <button class="mini" id="italicBtn" title="倾斜选中内容">倾斜</button>
+          <span class="sep-v"></span>
+          <button class="mini" id="miaohongBtn" title="选中文字标记为描红（浅灰，可描着写）；再点一次恢复示范">描红</button>
+          <button class="mini" id="clearFmtBtn" title="清除粘贴带入的外部格式，保留加粗、倾斜和描红标记">清格式</button>
+        </div>
+
+        <div id="editor" class="editor" contenteditable="true" spellcheck="false"></div>
+
+        <div class="counts">
+          <span class="label">光标行下方插入</span>
+          <input type="number" id="insN" min="1" max="30" value="1">
+          <span>行</span>
+          <span class="btnline">
+            <button class="mini" id="insBlank">空白行</button>
+            <button class="mini" id="insSingle">单线行</button>
+            <button class="mini" id="tplBtn" title="三段式：光标所在段保持示范，下方自动生成「描红整段 + 空白行×N」">三段式</button>
+          </span>
+        </div>
+
+        <p class="hint">加粗 / 倾斜 / 描红只处理选中的文字；不选中时对光标所在整行生效。中文释义写在<b>右侧预览</b>里双击，或直接在正文里写成 <b>fox*狐狸*</b>。</p>
+
+        <div class="panel-foot">
+          <span>Ctrl+S 导出 · Ctrl+P 打印</span>
+          <button class="linkbtn" id="resetBtn">清空并恢复示例</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- 底部常驻操作 -->
+    <div class="actions">
+      <div class="btn-row">
+        <button class="btn" id="printBtn">打印 / 存 PDF</button>
+        <div class="btn-with-menu">
+          <button class="btn accent" id="exportImgBtn">导出图片</button>
+          <button class="btn-caret" id="exportMenuBtn" title="导出选项：倍率 / 长图">▾</button>
+          <div class="menu" id="exportMenu">
+            <button data-mode="pages" data-scale="2"><span class="tick">✓</span>逐页导出 · 2×</button>
+            <button data-mode="pages" data-scale="4"><span class="tick"></span>逐页导出 · 4×</button>
+            <div class="menu-sep"></div>
+            <button data-mode="long" data-scale="2"><span class="tick"></span>导出长图（全部页拼一张）</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint" id="printHint"></p>
+    </div>
+  </aside>
+
+  <div class="divider no-print" id="divider" title="拖动调整左栏宽度"></div>
+
+  <!-- ==================== 右侧预览 ==================== -->
+  <main class="stage" id="stage">
+    <div class="zoomctl no-print">
+      <button id="zoomOut" title="缩小">−</button>
+      <span class="pct" id="zoomPct">100%</span>
+      <button id="zoomIn" title="放大">＋</button>
+      <button id="zoomReset" title="重置为 100%">1:1</button>
+    </div>
+    <div class="sheet" id="sheet"></div>
+    <div class="gloss-pop no-print" id="glossPop" style="display:none">
+      <input id="glossPopInput" type="text" placeholder="中文释义">
+      <span class="tip">回车保存 · 清空删除 · Esc 取消</span>
+    </div>
+  </main>
+</div>
+
+<!-- ==================== 使用说明 ==================== -->
+<div class="modal-mask" id="helpMask">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h2>奕旺衡水体字帖生成器 · 使用说明</h2>
+        <p class="modal-sub">左栏调版面与内容 · 右侧实时预览真实分页 · 中缝可拖动调宽</p>
+      </div>
+      <button class="close-x" id="helpClose" title="关闭">×</button>
+    </div>
+
+    <div class="modal-body">
+      <p>左边是设置，右边是成品，改哪一项右侧立刻跟着变。不联网、不上传任何内容，字体已内嵌，拷到任何电脑双击就能用。</p>
+
+      <h3>一、三步做出第一张字帖</h3>
+      <ol>
+        <li>在「原文内容」里输入<b>纯英文</b>，回车即换行。</li>
+        <li>选中要练的句子，点「<b>描红</b>」，它变成浅灰的可描字；不选中时对光标所在的整行生效。</li>
+        <li>点「<b>打印 / 存 PDF</b>」——注意打印对话框里要把<b>边距选成「默认」</b>（见第五节）。</li>
+      </ol>
+
+      <h3>二、编辑区怎么用</h3>
+      <ul>
+        <li><b>输入与粘贴</b>：粘贴一律转成纯文本、按段落拆行，网页和 Word 带的行高字号不会跟进来。</li>
+        <li><b>加粗 / 倾斜</b>：只作用于选中的文字，编辑区和右侧字帖同步变化。</li>
+        <li><b>缩进</b>：光标所在行首行缩进约两个字母宽（英文作文习惯）。<b>居中</b>：整行居中，行下的中文释义跟着居中。</li>
+        <li><b>描红</b>是切换式的：点一次变描红，再点一次恢复黑色示范。可以只作用于选中的几个词，也能作用于整行。</li>
+        <li><b>空白行 / 单线行</b>：按左侧数字，在光标行下方批量插入练习行。空白行保留格线，单线行只有一条答题横线。</li>
+        <li><b>三段式</b>：光标放在范文段上点一下，自动生成「示范 → 描红整段 → 空白行×N」，这是练字最常用的排版。</li>
+      </ul>
+
+      <h3>三、版面设计与细节</h3>
+      <ul>
+        <li><b>字体</b>：舒窈衡水体（自带约 9° 设计斜度，直接就是正式字帖的斜体）；舒窈衡水体（正体，需要倾斜时用「倾斜」按钮）；Istok 粗斜体；Varela 圆体。</li>
+        <li><b>纸张与方向</b>：A4 / B5 / 16K / A3 / Letter，横竖皆可，右侧按真实纸张分页。</li>
+        <li><b>格线</b>：单线（只有答题横线）、双线（定位虚线＋基线）、四线三格、斜线格（顶线＋基线＋底线，行内铺引导线；线向可选斜线或竖线，斜线距调疏密）。</li>
+        <li><b>行高 / 行距</b>：行高 6–16mm，低年级建议 12–13mm；行距控制行与行之间的留白。</li>
+        <li><b>字号</b>：70%–130%，以 100% 为「小写字母高度正好占满一格」。想让字轻一点就调到 85%，想写大字就调 115%。<b>格线会跟着字号一起缩放</b>，字母始终贴合格线（升部不穿顶线、降部不出底线），基线不动。</li>
+        <li><b>每行词数</b>：默认 11 词。它是<b>保底不是上限</b>——先按这个数量切行，最后一个词装不下就整词换行；行尾还装得下就继续装，必要时把本行词距轻微压小，绝不顶出横线右端。</li>
+        <li><b>词距</b>：单词之间空出几个「字母宽」（按小写 n 计算），默认 1.2，嫌挤就调大。</li>
+        <li><b>格线颜色</b>：可自选，也可点红 / 暖棕 / 灰绿三个预设。</li>
+        <li><b>星号释义</b>：正文里写 <b>fox*狐狸*</b>，「狐狸」就排在 fox 正下方；一个词一个星号对，整段贴进来就能出词表。</li>
+        <li><b>末行均衡</b>（默认开）：一段的最后一行若只剩一两个词，自动把词数重新匀一次，避免印出来孤零零一个词。只在确实难看时才动手，其余情况仍按你设的每行词数。</li>
+        <li><b>描红浓度</b>：浅 / 中 / 深三档。打印机偏淡、或低年级需要更明显，选「深」。</li>
+        <li><b>页边距</b>：上下 8–30mm、左右 12–30mm。左右低于 19mm 会被部分打印机裁边，页边已为此留了 4mm 余量。</li>
+        <li><b>页脚页码</b>：多页时自动在页面底部显示「1 / 3」，单页不显示，也可以手动关掉。</li>
+      </ul>
+
+      <h3>四、中文注释的四种方式</h3>
+      <table>
+        <thead>
+          <tr><th>方式</th><th>在哪儿操作</th><th>会出现什么</th><th>怎么改</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>① 星号释义</td>
+            <td>正文里写成 <b>fox*狐狸*</b></td>
+            <td>「狐狸」排在该单词<b>正下方</b>，星号本身不出现在字帖上；整批录入词表最快</td>
+            <td>回正文改星号之间的文字</td>
+          </tr>
+          <tr>
+            <td>② 双击单词</td>
+            <td>右侧预览里双击英文单词</td>
+            <td>释义同样排在单词<b>正下方</b>；同一个词<b>所有出现</b>都会挂上，foxes / dogs 这类变形也认</td>
+            <td>双击那条小字修改，清空后回车即删除</td>
+          </tr>
+          <tr>
+            <td>③ 双击行间空白</td>
+            <td>右侧预览里双击两行之间的空隙</td>
+            <td>整行注释排在单词释义下方，空白练习行也支持</td>
+            <td>双击那条小字可直接改</td>
+          </tr>
+          <tr>
+            <td>④ 句尾写中文</td>
+            <td>编辑区，把中文写在一句的末尾</td>
+            <td>整句翻译排在英文行下方，跟着文字走，增删段落不会错位</td>
+            <td>回编辑区修改</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>四种可以同时用、互不覆盖。同一行下方自上而下依次是：<b>单词释义 → 句尾翻译 → 整行注释</b>，行距会按层数自动撑开，不会压到下一行。同一个词既有星号又有双击释义时，<b>以星号为准</b>。</p>
+
+      <h3>五、打印与导出</h3>
+
+      <div class="warn-card">
+        <div class="warn-title"><span class="warn-badge">重要</span>打印出来显示不全？把边距改回「默认」</div>
+        <ul>
+          <li>打开打印对话框后，找到<b>边距（Margins）</b>，选 <b>「默认」</b>，不要选「无」或「最小值」，再重新预览一次。</li>
+          <li class="warn-cmd">Chrome / Edge：<kbd>打印</kbd> → 更多设置 → 边距 → <b>默认</b></li>
+          <li class="warn-cmd">Safari：<kbd>打印</kbd> → 显示详细信息 → 边距 → <b>默认</b></li>
+          <li>页面本身已按纸张留好页边，边距用「默认」就能完整打出；选「无」会把四周裁掉一圈。</li>
+        </ul>
+      </div>
+
+      <ul>
+        <li><b>存成 PDF</b>：Safari 点对话框左下角「PDF ▾」→ 存储为 PDF；Chrome / Edge 把「目标打印机」切换成「另存为 PDF」。默认文件名已按「奕旺衡水体字帖-日期-时间」生成。</li>
+        <li><b>导出图片</b>：按钮右侧的下拉箭头可选 2× / 4× 逐页导出，或<b>导出长图</b>——把所有页竖着拼成一张 PNG，发班级群、贴公众号都方便。导出会按内容高度自动裁掉底部空白。</li>
+        <li><b>预览缩放</b>：顶部「− / ＋ / 1:1」只影响屏幕显示，打印和导出始终是真实尺寸。</li>
+      </ul>
+
+      <h3>六、常见问题</h3>
+      <ul>
+        <li><b>大写字母怎么不顶到第一线？</b>字体固有比例：这款开源字体的大写约 1.4 格高。小写字母是精确贴线的。</li>
+        <li><b>打印出来行尾字母被切掉？</b>先看边距是不是设成了「无」或「最小值」（见第五节）。另外别用 Windows 自带的「Microsoft Print to PDF」，它按硬边距裁页面，改用浏览器内置的「另存为 PDF」。</li>
+        <li><b>为什么某一行只有一个词？</b>切行时最后剩下的词太少。把「末行均衡」打开就会自动匀行；也可以把每行词数调小一点。</li>
+        <li><b>某一页只剩一行、下面全空？</b>已处理：页眉和标题的高度按实测计算，另有孤行兜底——末页只剩一行时会从上一页补一行下来。</li>
+        <li><b>单词下方的释义和下一行挨得太近？</b>释义字号固定为英文行高的 42%，占用的高度会自动从行距里让出来；想更松快就把「行距」调大。两个释义挨得很近时，各自占一半宽度，太长会自动折成两行。</li>
+        <li><b>调大字号后，为什么行距看起来变大了？</b>字号放大时格线会跟着外扩（否则字会穿出格线），外扩的部分需要空间，行距不够就自动补足。想要更松就手动把「行距」调大，补足的部分会随之归零。</li>
+        <li><b>想重新来一份怎么办？</b>编辑区面板右下角「清空并恢复示例」，会清掉正文、释义和全部设置。</li>
+      </ul>
+
+      <h3>七、鸣谢</h3>
+      <div class="thanks">
+        本工具的排版规则、交互方式与使用说明，参考并沿用了 <b>TCEE 衡水体字帖生成器</b>（calligraphy.tceekk.com）的设计，在此谨致谢意。<br>
+        四款字体均为开源许可（Apache 2.0 / SIL OFL），校内打印、分发给学生无任何限制。
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 清空确认 ==================== -->
+<div class="modal-mask" id="clearMask">
+  <div class="modal small">
+    <div class="modal-head">
+      <div>
+        <h2>清空并恢复示例？</h2>
+        <p class="modal-sub">此操作不可撤销</p>
+      </div>
+      <button class="close-x" id="clearClose" title="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <p>将清空正文、单词释义、整行注释和全部版面设置，并恢复成自带的示例内容。</p>
+      <div class="modal-foot">
+        <button class="btn ghost" id="clearCancel">取消</button>
+        <button class="btn accent" id="clearOk">确认清空</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>

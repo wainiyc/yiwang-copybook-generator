@@ -1,0 +1,21 @@
+# 操作系统与编辑器产生的文件
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Python 缓存（tools/build.py 与 tests/selfcheck.py 会用到）
+__pycache__/
+*.py[cod]
+
+# 编辑器与 IDE
+.vscode/
+.idea/
+
+# 本地临时验证产物
+tests/_tmp/
+*.log
+
+# 注意：dist/ 里的单文件 HTML 是交付物，必须入库，不要排除
+# 注意：src/fonts/*.ttf 是运行必需，必须入库

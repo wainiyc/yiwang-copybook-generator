@@ -1,0 +1,10 @@
+# 全仓库禁用行尾自动转换。
+#
+# 原因：本机（Windows）的 core.autocrlf 是系统级 true，
+# 提交时会把 LF 转成 CRLF，别人 clone 后又变一次。
+# 本项目有两处对行尾极其敏感：
+#   1. dist/ 里的单文件 HTML 要能逐字节重建（自检 S2 靠 SHA-256 比对）
+#   2. releases/ 里的 SHA256SUMS.txt 一旦行尾变化，哈希全部对不上
+#
+# 所以这里显式关闭转换，保证任何平台上 checkout 出来的字节都完全一致。
+* -text
